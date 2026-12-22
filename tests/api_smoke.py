@@ -63,11 +63,16 @@ print("[OK] 旧明文配置首次加载自动加密")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app, parse_share_link  # noqa: E402
+from app.main import PWD_RE, app, parse_share_link  # noqa: E402
 
 assert parse_share_link("https://yun.139.com/w/#/share/aBc123?x=1") == "aBc123"
 assert parse_share_link("aBc123") == "aBc123"
-print("[OK] 分享链接解析")
+# 2026 年起分享页改用 shareweb：#/w/i/<id>
+assert parse_share_link("https://yun.139.com/shareweb/#/w/i/2zwSfH60DB9az") == "2zwSfH60DB9az"
+assert parse_share_link("https://yun.139.com/w/#/w/i/2zwSfH60DB9az?pwd=ijfb") == "2zwSfH60DB9az"
+assert PWD_RE.search("https://yun.139.com/shareweb/#/w/i/2zwSfH60DB9az?pwd=ijfb").group(1) == "ijfb"
+assert parse_share_link("https://example.com/not-a-share") == ""
+print("[OK] 分享链接解析（含 shareweb 新格式与提取码）")
 assert y.Yun139Client.normalize_mail_cookies(
     "https://appmail.mail.10086.cn/x?sid=abc123&RMKEY=key456") == "Os_Sso_Sid=abc123; RMKEY=key456"
 assert y.Yun139Client.normalize_mail_cookies("Os_Sso_Sid=a; RMKEY=b; other=1") == "Os_Sso_Sid=a; RMKEY=b; other=1"

@@ -134,6 +134,8 @@ class Yun139Client:
         self._ready = False
         self._expiry_ms = 0
         self._refresh_lock = asyncio.Lock()
+        # 分享提取码缓存：root 详情接口会带回 password，拿到后子目录与取直链自动复用
+        self._share_pwd: dict[str, str] = {}
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=60.0), follow_redirects=True)
 
     # ---------- 基础 ----------
@@ -366,32 +368,39 @@ class Yun139Client:
 
     async def list_share(self, link_id: str, password: str, node_id: str = "root") -> list[dict]:
         await self.ensure_ready()
+        pwd = password or self._share_pwd.get(link_id, "")
         data = await self._share_post("/richlifeApp/devapp/IOutLink/getOutLinkInfoV6", {
             "getOutLinkInfoReq": {
                 "account": self.account,
                 "linkID": link_id,
-                "passwd": password or "",
+                "passwd": pwd,
                 "pCaID": node_id or "root",
             }
         })
         d = data.get("data") or {}
+        # 详情接口会把提取码回显出来，缓存后子目录/直链就不用再让用户填
+        if not pwd and d.get("password"):
+            self._share_pwd[link_id] = str(d["password"])
         out = []
         for ca in d.get("caLst") or []:
-            out.append({"id": f"dir:{ca.get('caId')}", "name": ca.get("caName") or "",
+            ca_id = ca.get("caID") or ca.get("caId")
+            out.append({"id": f"dir:{ca_id}", "name": ca.get("caName") or "",
                         "size": 0, "is_dir": True, "modified": ca.get("udTime")})
         for co in d.get("coLst") or []:
-            out.append({"id": f"file:{co.get('coId')}", "name": co.get("coName") or "",
+            co_id = co.get("coID") or co.get("coId")
+            out.append({"id": f"file:{co_id}", "name": co.get("coName") or "",
                         "size": int(co.get("coSize") or 0), "is_dir": False,
                         "modified": co.get("udTime")})
         return out
 
     async def link_share(self, link_id: str, password: str, co_id: str) -> dict:
         await self.ensure_ready()
+        pwd = password or self._share_pwd.get(link_id, "")
         data = await self._share_post("/richlifeApp/devapp/IOutLink/dlFromOutLinkV3", {
             "dlFromOutLinkReqV3": {
                 "account": self.account,
                 "linkID": link_id,
-                "passwd": password or "",
+                "passwd": pwd,
                 "coIDLst": {"item": [co_id]},
             }
         })
@@ -425,7 +434,7 @@ class Yun139Client:
         info = self.decode_id(fid)
         if info.get("kind") == "share":
             co = str(info.get("co") or "")
-            if not co or co == "root":
+            if not co or co in ("root", "None"):
                 raise Yun139Error("这是分享目录 ID，不能直接下载，请选择具体文件")
             return await self.link_share(info["link"], info.get("pass", ""), co)
         return await self.link_personal(fid)

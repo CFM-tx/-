@@ -30,7 +30,12 @@ state: dict = {"dl": None, "cfg": None, "client": None}
 PREFLIGHT: dict = {"ok": False, "checks": [], "uid": ""}
 
 
-LINK_RE = re.compile(r"/share/([A-Za-z0-9_\-]+)")
+# 分享链接有两种形态：
+#   旧：https://yun.139.com/w/#/share/<linkID>
+#   新：https://yun.139.com/shareweb/#/w/i/<linkID>（2026 年起分享页改用 shareweb）
+LINK_RE = re.compile(r"(?:/share/|/w/i/)([A-Za-z0-9_\-]{1,})")
+# 提取码可以写在输入框，也可以拼在链接里：?pwd=abcd / &password=abcd
+PWD_RE = re.compile(r"[?&#](?:pwd|password|passwd)=([A-Za-z0-9]{1,16})")
 
 
 @asynccontextmanager
@@ -473,10 +478,16 @@ def parse_share_link(raw: str) -> str:
 
 @app.post("/api/share")
 async def add_share(payload: dict = Body(...)):  # noqa: B008
-    link = parse_share_link(payload.get("link", ""))
+    raw_link = str(payload.get("link") or "")
+    link = parse_share_link(raw_link)
     if not link:
-        raise HTTPException(400, "分享链接格式不对，应形如 https://yun.139.com/w/#/share/xxxx")
+        raise HTTPException(400, "分享链接格式不对，应形如 https://yun.139.com/shareweb/#/w/i/xxxx "
+                                 "或 https://yun.139.com/w/#/share/xxxx")
     password = str(payload.get("password") or "").strip()
+    if not password:
+        m_pwd = PWD_RE.search(raw_link)
+        if m_pwd:
+            password = m_pwd.group(1)
     client = state["client"]
     try:
         items = await client.list_share(link, password, "root")

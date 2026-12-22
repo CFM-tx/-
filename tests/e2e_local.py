@@ -219,13 +219,27 @@ class Fake139(BaseHTTPRequestHandler):
             wire = base64.b64decode(raw.decode())
             req = json.loads(y._aes_cbc_decrypt(wire[16:], key, wire[:16]))
             if path.endswith("/getOutLinkInfoV6"):
-                if req["getOutLinkInfoReq"]["linkID"] != "L1":
-                    resp = {"success": False, "message": "分享不存在"}
-                else:
+                req_info = req["getOutLinkInfoReq"]
+                if req_info["linkID"] == "L1":
                     resp = {"success": True, "data": {
                         "caLst": [{"caId": "ca1", "caName": "目录", "udTime": "20261201120000"}],
                         "coLst": [{"coId": "co1", "coName": "share.bin",
                                    "coSize": st["size"], "udTime": "20261201120000"}]}}
+                elif req_info["linkID"] == "L2":
+                    # 新版字段 caID/coID；root 详情回显 password，子目录不给提取码就报错
+                    if req_info["pCaID"] == "ca2" and req_info["passwd"] != "ijfb":
+                        resp = {"success": False, "message": "提取码错误"}
+                    elif req_info["pCaID"] == "ca2":
+                        resp = {"success": True, "data": {"coLst": [
+                            {"coID": "co2", "coName": "share2.bin", "coSize": 2048,
+                             "udTime": "20261201120000"}]}}
+                    else:
+                        resp = {"success": True, "data": {"password": "ijfb", "caLst": [
+                            {"caID": "ca2", "caName": "新目录", "udTime": "20261201120000"}],
+                            "coLst": [{"coID": "co2", "coName": "share2.bin", "coSize": 2048,
+                                       "udTime": "20261201120000"}]}}
+                else:
+                    resp = {"success": False, "message": "分享不存在"}
             elif path.endswith("/dlFromOutLinkV3"):
                 resp = {"success": True, "data": {"extInfo": {"cdnDownloadUrl": st["share_url"]}}}
             else:
@@ -327,6 +341,12 @@ async def main():
     print("[OK] 个人云取直链")
 
     share_items = await c.list_share("L1", "")
+    new_items = await c.list_share("L2", "")
+    assert [i["id"] for i in new_items] == ["dir:ca2", "file:co2"], new_items
+    assert c._share_pwd.get("L2") == "ijfb", c._share_pwd
+    sub_items = await c.list_share("L2", "", "ca2")  # 不显式传提取码，靠缓存
+    assert sub_items and sub_items[0]["id"] == "file:co2", sub_items
+    print("[OK] 分享新格式链接 / caID 字段 / 提取码自动复用")
     assert share_items[0]["is_dir"] and share_items[1]["name"] == "share.bin", share_items
     sid = "s:" + base64.urlsafe_b64encode(json.dumps(
         {"kind": "share", "link": "L1", "pass": "", "co": "co1"}).encode()).decode().rstrip("=")
