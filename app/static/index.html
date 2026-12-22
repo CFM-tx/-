@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>移动云下载器</title>
+<style>
+:root{--bg:#f5f7fb;--card:#fff;--line:#e6eaf2;--text:#101828;--muted:#667085;--blue:#1667d9;--green:#12b76a;--red:#d92d20;--amber:#dc6803}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;padding:13px 20px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:650}
+header h1 span{color:var(--blue)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:12px;background:#fafbff}
+.dot{width:7px;height:7px;border-radius:50%;background:#c8cedb}
+.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+.spacer{flex:1}
+button{cursor:pointer;font:inherit;border:1px solid var(--line);background:#fff;color:var(--text);padding:7px 13px;border-radius:9px;transition:.15s}
+button:hover{border-color:#b9c6e0}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.ghost{background:transparent}
+button.sm{padding:4px 9px;font-size:12px;border-radius:7px}
+button.danger{color:var(--red)}
+button:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:1120px;margin:18px auto 80px;padding:0 16px}
+.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.tab{padding:8px 16px;border-radius:10px;background:#fff;border:1px solid var(--line);cursor:pointer;color:var(--muted)}
+.tab.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.crumb{font-size:13px;color:var(--muted);display:flex;gap:5px;flex-wrap:wrap}
+.crumb b{cursor:pointer;color:var(--blue);font-weight:500}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbff}
+tr:last-child td{border-bottom:none}
+.fname{display:flex;align-items:center;gap:8px;min-width:0}
+.fname .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
+.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:#eef2fb;color:var(--blue);white-space:nowrap}
+.muted{color:var(--muted)}
+.bar{height:8px;background:#eef1f7;border-radius:99px;overflow:hidden;min-width:110px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#3b82f6,#12b76a);width:0}
+.st{font-size:12px;padding:2px 8px;border-radius:6px;white-space:nowrap}
+.st.queued{background:#f2f4f7;color:#475467}
+.st.running,.st.pausing{background:#e8f1ff;color:var(--blue)}
+.st.paused{background:#fff6e5;color:var(--amber)}
+.st.completed{background:#e7f8ef;color:var(--green)}
+.st.failed{background:#fdecea;color:var(--red)}
+.st.canceled{background:#f2f4f7;color:#98a2b3}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.empty{padding:26px;text-align:center;color:var(--muted)}
+input[type=text],input[type=password],input[type=number],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}
+textarea{resize:vertical;min-height:64px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.modal{position:fixed;inset:0;background:rgba(16,24,40,.42);display:none;align-items:flex-start;justify-content:center;z-index:20;padding:5vh 16px;overflow:auto}
+.modal.show{display:flex}
+.sheet{background:#fff;border-radius:16px;max-width:660px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(16,24,40,.18)}
+.sheet h2{margin:0 0 4px;font-size:18px}
+.sheet p.sub{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.6}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.field .hint{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sheet .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.modes{display:flex;gap:14px;margin-bottom:12px;font-size:13px}
+.modes label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#101828;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:30;max-width:88vw}
+.toast.show{opacity:1}
+.toast.err{background:#b42318}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}.fname .nm{max-width:150px}
+th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>移动云<span>下载器</span></h1>
+  <span class="pill"><span id="olDot" class="dot"></span><span id="olState">检测中</span></span>
+  <span class="pill" id="acctPill" hidden>账号 <b id="acct"></b></span>
+  <span class="pill">磁盘剩余 <b id="diskFree">-</b></span>
+  <span class="spacer"></span>
+  <button class="ghost" onclick="openSettings()">设置</button>
+</header>
+
+<main>
+  <div class="tabs">
+    <div class="tab active" data-tab="browse" onclick="switchTab('browse')">我的云盘</div>
+    <div class="tab" data-tab="tasks" onclick="switchTab('tasks')">任务队列 <b id="activeCount"></b></div>
+    <div class="tab" data-tab="share" onclick="switchTab('share')">分享链接</div>
+  </div>
+
+  <section id="tab-browse">
+    <div class="card">
+      <div class="row">
+        <button onclick="navUp()">上一级</button>
+        <button onclick="reloadDir()">刷新</button>
+        <div class="crumb" id="crumb"></div>
+        <span class="spacer"></span>
+        <span class="muted" id="selCount">已选 0 项</span>
+        <button class="primary" onclick="downloadSelected()">下载选中</button>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr><th style="width:38px"><input type="checkbox" id="selAll" onchange="toggleAll(this.checked)"></th><th>名称</th><th style="width:110px">大小</th><th style="width:150px">修改时间</th><th style="width:80px"></th></tr></thead>
+        <tbody id="fileBody"><tr><td colspan="5" class="empty">正在读取目录…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-tasks" hidden>
+    <div class="card">
+      <div class="row">
+        <span class="muted" id="taskSummary">暂无任务</span>
+        <span class="spacer"></span>
+        <button class="sm" onclick="clearFinished()">清空已完成</button>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr><th>文件</th><th style="width:230px">进度</th><th style="width:120px">速度</th><th style="width:90px">状态</th><th style="width:170px">操作</th></tr></thead>
+        <tbody id="taskBody"><tr><td colspan="5" class="empty">还没有任务</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-share" hidden>
+    <div class="card">
+      <p class="muted" style="margin-top:0">粘贴中国移动云盘的分享链接（形如 https://yun.139.com/w/#/share/xxxx），直接浏览并下载，不需要另外装网盘工具。</p>
+      <div class="row">
+        <input type="text" id="shareLink" placeholder="分享链接或分享 ID" style="flex:1;min-width:200px">
+        <input type="text" id="sharePwd" placeholder="提取码（可空）" style="flex:0 0 120px">
+        <button class="primary" onclick="addShare()">解析并浏览</button>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr><th>最近的分享</th><th style="width:150px">操作</th></tr></thead>
+        <tbody id="shareBody"><tr><td colspan="2" class="empty">暂无记录</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="settingsModal">
+  <div class="sheet">
+    <h2>账号与设置</h2>
+    <p class="sub">两种登录方式二选一。登录成功后凭据只保存在本机 <code>/data/config.json</code>，不会上传到任何服务器。</p>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="authorization" checked onchange="switchMode()"> 授权串</label>
+      <label><input type="radio" name="mode" value="cookies" onchange="switchMode()"> 邮箱 Cookie + 手机号</label>
+    </div>
+    <div id="modeAuth">
+      <div class="field">
+        <label>授权串（Authorization）</label>
+        <textarea id="cfgAuth" placeholder="粘贴 Basic 后面那段 base64，不要带 Basic"></textarea>
+        <div class="hint">获取：浏览器打开 yun.139.com 登录，F12 → 网络 → 找 file/list 请求 → 请求头 Authorization，复制 Basic 后面的内容。</div>
+      </div>
+    </div>
+    <div id="modeCookies" hidden>
+      <div class="field">
+        <label>邮箱 Cookie</label>
+        <textarea id="cfgCookies" placeholder="mail.10086.cn 的完整 Cookie（需含 Os_Sso_Sid 与 RMKEY）"></textarea>
+      </div>
+      <div class="field">
+        <label>手机号</label>
+        <input type="text" id="cfgUser" placeholder="登录移动云盘的手机号">
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>下载保存目录</label><input type="text" id="cfgDownload" placeholder="/downloads"><div class="hint">容器内路径，和 compose 挂载对应</div></div>
+      <div class="field"><label>单任务分段线程</label><input type="number" id="cfgThreads" min="1" max="32"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>同时下载任务数</label><input type="number" id="cfgMaxTasks" min="1" max="10"></div>
+      <div class="field"><label>新建任务后自动开始</label><input type="checkbox" id="cfgAuto" style="width:auto;margin-top:8px"></div>
+    </div>
+    <div class="foot">
+      <button onclick="closeSettings()">取消</button>
+      <button class="primary" onclick="loginAndSave()">登录并保存</button>
+    </div>
+    <div class="foot" style="justify-content:space-between;margin-top:6px">
+      <button class="sm" onclick="saveOnly()">只保存下载设置</button>
+      <span class="muted" style="font-size:12px" id="loginState"></span>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

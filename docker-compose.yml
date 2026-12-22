@@ -1,0 +1,22 @@
+services:
+  puller:
+    build: .
+    image: cm139-puller:latest
+    container_name: cm139-puller
+    restart: unless-stopped
+    ports:
+      - "8500:8500"
+    environment:
+      - TZ=Asia/Shanghai
+      - DOWNLOAD_ROOT=/downloads
+      # - PANEL_PASSWORD=设置一个面板密码，防止局域网内裸奔
+      # - MAX_TASKS=2
+      # - THREADS=8
+      # 也可以直接用环境变量注入凭据，省得在面板里填（注意别把文件提交到公开仓库）
+      # - YUN139_AUTHORIZATION=Basic_后面那段
+      # - YUN139_MAIL_COOKIES=Os_Sso_Sid=...; RMKEY=...
+      # - YUN139_USERNAME=手机号
+    volumes:
+      - ./puller-data:/data
+      # 飞牛上换成你自己的下载目录，例如 /vol1/1000/下载
+      - ./downloads:/downloads

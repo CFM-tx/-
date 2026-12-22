@@ -1,0 +1,143 @@
+# cm139-puller · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
+
+`v1.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+
+**一个容器、一个进程，不依赖 OpenList / AList / aria2 或任何其他网盘软件。**
+
+浏览中国移动云盘（139）目录 → 勾选文件 → 多线程分段下载到 NAS 本地盘，带任务队列、实时速度、暂停/继续、断点续传；分享链接直接粘进来就能浏览、下载。
+
+```
+浏览器 ──HTTP──> cm139-puller（FastAPI 单进程）
+                    ├─ 139 直连驱动（登录 / 续期 / 列目录 / 取直链 / 分享 AES）
+                    ├─ 下载引擎（分段并发 + .part 续传 + 队列）
+                    └─ 单页面板（无构建步骤）
+                          │
+                          └──> /downloads（NAS 本地盘）
+```
+
+## 支持范围
+
+| 能力 | 状态 |
+|---|---|
+| 个人云（新版）列目录、取直链、下载 | ✅ |
+| 分享链接：解析、列目录、取直链、下载 | ✅ |
+| 授权串登录 + 自动续期（15 天阈值） | ✅ |
+| 邮箱 Cookie + 手机号快速登录（SSO 两层 AES） | ✅ |
+| 多线程分段、断点续传、暂停/继续、队列并发 | ✅ |
+| 家庭云、共享群 | ⛔ 暂未接（接口不同，下一轮可加） |
+| 账号密码 + 短信验证码登录 | ⛔ 暂未做（要处理邮箱登录表单、RSA、风控短信，建议先用上面两种方式） |
+| 上传 / 转存 / 在线播放 | ⛔ 不做，这是下载器 |
+
+## 飞牛 fnOS 部署
+
+```bash
+# 把项目放到 /vol1/1000/docker/cm139-puller，改 compose 里的下载目录：
+#   - /vol1/1000/下载:/downloads
+cd /vol1/1000/docker/cm139-puller
+docker compose up -d --build
+```
+
+打开 `http://飞牛IP:8500`，设置里登录即可。只有一个服务、一个端口，不需要再去配第二个后台。
+
+也可以只跑镜像：
+
+```bash
+docker build -t cm139-puller .
+docker run -d --name cm139-puller --restart unless-stopped \
+  -p 8500:8500 \
+  -e PANEL_PASSWORD=你的面板密码 \
+  -v /vol1/1000/docker/puller-data:/data \
+  -v /vol1/1000/下载:/downloads \
+  cm139-puller
+```
+
+## 登录：两种方式
+
+### A. 授权串（最快）
+
+1. 浏览器打开 `https://yun.139.com` 并登录；
+2. F12 → 网络 → 刷新 → 找任意一个 `file/list` 请求；
+3. 请求头 `Authorization` 形如 `Basic cGM6MTM4...`，复制 **Basic 后面那段 base64**；
+4. 面板「设置 → 授权串」粘贴 → 登录并保存。
+
+授权串里自带账号与过期时间，过期前程序会自动调 `authTokenRefresh` 续期，续期结果写回 `/data/config.json`。
+
+### B. 邮箱 Cookie + 手机号
+
+1. 浏览器打开 `https://mail.10086.cn` 登录；
+2. F12 → 网络 → 找一个请求，复制完整 `Cookie`（必须含 `Os_Sso_Sid` 与 `RMKEY`）；
+3. 面板填 Cookie + 手机号 → 登录并保存。
+
+程序会用这两个 Cookie 换 artifact，再走 139 的单点登录（两层 AES）拿授权串，之后同 A 一样自动续期。
+
+> 两种方式都不需要密码和短信。Cookie 失效时重新抓一次即可。
+
+## 下载怎么用
+
+- **我的云盘**：进目录 → 勾选文件 → 「下载选中」。文件夹点「进入」。
+- **分享链接**：粘贴 `https://yun.139.com/w/#/share/xxxx`（+ 提取码）→ 自动列目录 → 勾选下载；最近的分享会留在列表里。
+- **任务队列**：进度、速度、剩余时间；暂停 / 继续 / 取消 / 删除记录。面板重启后 `.part` 与分段进度都在，继续即可续传。
+
+## 参数
+
+环境变量（也可在面板里改）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DOWNLOAD_ROOT` | `/downloads` | 落盘目录 |
+| `MAX_TASKS` | 2 | 同时下载任务数 |
+| `THREADS` | 8 | 单任务分段线程（建议 4–8） |
+| `PANEL_PASSWORD` | 空 | 设置后访问面板要密码 |
+| `YUN139_AUTHORIZATION` | 空 | 直接注入授权串，省得面板里填 |
+| `YUN139_MAIL_COOKIES` / `YUN139_USERNAME` | 空 | 直接注入 Cookie 与手机号 |
+| `DATA_DIR` | `/data` | 配置与任务状态目录 |
+
+## 已验证内容（本地假服务，未碰真实账号）
+
+`tests/e2e_local.py` 启动一个假的 139 服务，**会逐请求校验 `mcloud-sign` 签名**，覆盖：
+
+- 授权串 → 路由 → 个人云列表 → 取直链（签名错了直接 403）
+- 分享接口 AES-CBC 请求加密 / 响应解密 → 列目录 → 取直链
+- 邮箱 Cookie 快速登录：artifact → 单点登录 → 两层 AES 解出 authToken
+- 下载引擎：48MB 文件分段下载 SHA-256 一致、暂停/继续一致、分享文件一致
+- 任务状态持久化
+
+`tests/api_smoke.py` 覆盖面板 API：登录、浏览、建任务、完成落盘、分享解析、状态、首页。
+
+真实 139 的返回体、签名是否放行、Cookie 换取流程，只能你用自己的账号实测；接口来自网页端，**139 改版后有失效风险**。
+
+## 目录结构
+
+```
+cm139-puller/
+├── app/
+│   ├── yun139.py        # 139 直连驱动：登录、续期、路由、列表、直链、分享 AES
+│   ├── downloader.py    # 分段并发下载、断点续传、队列
+│   ├── main.py          # FastAPI：配置、浏览、任务、分享
+│   ├── config.py        # /data/config.json
+│   └── static/          # 单页面板
+├── tests/
+│   ├── e2e_local.py     # 假 139 + Range 文件服务
+│   └── api_smoke.py     # 面板 API
+├── Dockerfile
+├── docker-compose.yml
+└── LICENSE              # AGPL-3.0
+```
+
+## 许可与来源
+
+本项目的 139 驱动行为（接口地址、请求头、签名算法、AES 材料、分享协议）参考自
+OpenList 的 `139Yun` 驱动（AGPL-3.0），并用 Python 重写实现，因此整体以
+**AGPL-3.0** 发布，见 `LICENSE`。
+
+只用于下载自己有权访问的文件；不要批量抓取、公开分发或商用中转。接口非官方公开，
+高频多连接容易触发风控，建议线程 ≤ 8、任务 ≤ 2。
+
+## 本地自测
+
+```bash
+pip install -r requirements.txt
+python tests/e2e_local.py
+python tests/api_smoke.py
+uvicorn app.main:app --reload --port 8500
+```
