@@ -61,6 +61,7 @@ class Downloader:
                                      follow_redirects=True, limits=httpx.Limits(
                                          max_connections=64, max_keepalive_connections=32))
         self._save_lock = asyncio.Lock()
+        self._closing = False
         self._load()
 
     # ---------- 持久化 ----------
@@ -131,7 +132,15 @@ class Downloader:
     async def add(self, files: list[dict], dest_dir: str | None = None) -> list[dict]:
         added = []
         target = Path(dest_dir or self.cfg.get("download_root", "/downloads"))
-        target.mkdir(parents=True, exist_ok=True)
+        # 先落地探测，把「目录不可写」变成可读错误，而不是任务跑了半天才失败
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            probe = target / ".write-test"
+            probe.write_text("", "utf-8")
+            probe.unlink()
+        except OSError as e:
+            raise Yun139Error(f"下载目录不可写：{target}（{e.strerror or e}），"
+                              "请确认容器运行用户对 /downloads 有写权限") from e
         for item in files:
             fid = str(item.get("file_id") or "").strip()
             if not fid:
@@ -253,6 +262,8 @@ class Downloader:
 
     # ---------- 调度 ----------
     def pump(self):
+        if self._closing:
+            return
         max_tasks = max(1, int(self.cfg.get("max_tasks") or 2))
         for tid, t in list(self.tasks.items()):
             if len(self.running) >= max_tasks:
@@ -269,8 +280,17 @@ class Downloader:
         self.pump()
 
     async def shutdown(self):
+        # 先停止调度，避免取消过程中 pump 又拉起下一个任务
+        self._closing = True
         for at in self.running.values():
             at.cancel()
+        if self.running:
+            await asyncio.gather(*self.running.values(), return_exceptions=True)
+        # 逐个任务在 finally 里已落盘，这里再存一次兜底，保证 SIGTERM 后任务状态完整
+        try:
+            await self._save()
+        except Exception:  # noqa: BLE001,S110
+            pass
         await self.http.aclose()
 
     # ---------- 核心下载 ----------
@@ -295,7 +315,10 @@ class Downloader:
             raise
         except Exception as e:  # noqa: BLE001
             t["status"] = "failed"
-            t["error"] = str(e)[:300]
+            if isinstance(e, OSError):
+                t["error"] = f"写盘失败：{e.strerror or e}（检查下载目录权限与剩余空间）"
+            else:
+                t["error"] = str(e)[:300]
             t["speed"] = 0
         finally:
             t["updated"] = time.time()

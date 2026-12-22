@@ -76,7 +76,17 @@ async function loadConfig() {
   document.getElementById('cfgUser').value = S.cfg.username || '';
   if (S.cfg.authorization_set) document.querySelector('input[value=authorization]').checked = true;
   else if (S.cfg.mail_cookies_set) document.querySelector('input[value=cookies]').checked = true;
+  const warn = document.getElementById('secWarn');
+  if (warn) warn.hidden = S.cfg.panel_password_set !== false;
   switchMode();
+}
+
+async function loadVersion() {
+  try {
+    const v = await api('/version');
+    const el = document.getElementById('verPill');
+    if (el) { el.hidden = false; el.textContent = 'v' + v.version; el.title = 'Python ' + v.python; }
+  } catch (e) { /* 老后端没有 /api/version 时忽略 */ }
 }
 
 function openSettings() { document.getElementById('settingsModal').classList.add('show'); loadConfig().catch(e => toast(e.message, true)); }
@@ -315,6 +325,7 @@ async function switchTab(tab) {
 }
 
 (async function init() {
+  await loadVersion();
   try { await loadConfig(); } catch (e) { toast(e.message, true); }
   await refreshStatus();
   try { await browse('root'); } catch (e) { /* 未登录时由 status 提示 */ }

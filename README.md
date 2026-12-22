@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v1.0.2` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v1.0.3` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -39,7 +39,9 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 生产环境（非 root、env_file、反代、排障）见 [`docs/DEPLOY-FNOS.md`](docs/DEPLOY-FNOS.md)；
 直接可用两套样板：[`docker-compose.deploy.yml`](docker-compose.deploy.yml) + [`.env.example`](.env.example)。
 
-要点：容器建议以 `user: "1000:1001"` 运行，下载目录要对该 UID 可写，`app/` 目录不能是 700（否则非 root 导入失败）。
+要点：容器建议以 `user: "1000:1001"` 或 `PUID/PGID` 运行，下载目录要对该 UID 可写。
+v1.0.3 起启动会做自检：数据目录不可写直接打印中文诊断并以退出码 2 退出；下载目录不可写则继续启动，
+在面板里换目录即可，同时 `/healthz` 会带上逐项检查结果。
 
 快速跑：
 
@@ -59,10 +61,13 @@ docker build -t yun139-downloader .
 docker run -d --name yun139-downloader --restart unless-stopped \
   -p 8500:8500 \
   -e PANEL_PASSWORD=你的面板密码 \
+  -e PUID=1000 -e PGID=1001 \
   -v /vol1/1000/docker/puller-data:/data \
   -v /vol1/1000/下载:/downloads \
   yun139-downloader
 ```
+
+`PUID/PGID` 让容器内进程降权到这两个 ID，下载文件属主就是它们；不设则沿用镜像默认用户（root）。
 
 ## 登录：两种方式
 
@@ -96,6 +101,7 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 
 - 只要面板不是只给自己用，**一定设 `PANEL_PASSWORD`**：没密码时同网段任何人都能浏览、建下载任务。
 - 分享记录接口不再回传提取码，只返回 `has_password`，打开时由服务端取。
+- 响应头带 CSP（`default-src 'self'`、`frame-ancestors 'none'`），面板只允许加载本站资源。
 - `/data/config.json` 存授权串和邮箱 Cookie，程序会写成 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
 - 建议只监听内网 / 通过反代加 HTTPS，不要把 8500 直接映射到公网。
 
@@ -108,7 +114,11 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 | `DOWNLOAD_ROOT` | `/downloads` | 落盘目录 |
 | `MAX_TASKS` | 2 | 同时下载任务数 |
 | `THREADS` | 8 | 单任务分段线程（建议 4–8） |
-| `PANEL_PASSWORD` | 空 | 设置后访问面板要密码 |
+| `PANEL_PASSWORD` | 空 | 设置后访问面板要密码；为空时启动日志告警、面板顶部显示红色提示 |
+| `PANEL_PASSWORD_FILE` | 空 | 从文件读密码（compose secrets / docker secret），优先于明文变量 |
+| `PUID` / `PGID` | 空 | 以 root 启动时降权到该 UID:GID；已在 compose 写了 `user:` 时忽略 |
+| `PORT` | 8500 | 容器内监听端口 |
+| `FORWARDED_ALLOW_IPS` | 127.0.0.1 | 信任的代理 IP（反代后日志记真实来源），反代同机可设 `*` |
 | `YUN139_AUTHORIZATION` | 空 | 直接注入授权串，省得面板里填 |
 | `YUN139_MAIL_COOKIES` / `YUN139_USERNAME` | 空 | 直接注入 Cookie 与手机号 |
 | `DATA_DIR` | `/data` | 配置与任务状态目录 |
@@ -130,6 +140,9 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 - 下载引擎：48MB 文件分段下载 SHA-256 一致、暂停/继续一致、分享文件一致
 - 任务状态持久化
 
+`tests/preflight_smoke.py` 覆盖启动自检：正常目录、路径被文件占用、源码缺失、修复建议文案；
+容器层面实测过三种场景（正常启动 / 数据目录不可写 / 下载目录不可写）与 SIGTERM 优雅关闭。
+
 `tests/api_smoke.py` 覆盖面板 API：登录、浏览、建任务、完成落盘、分享解析、状态、首页。
 
 真实 139 的返回体、签名是否放行、Cookie 换取流程，只能你用自己的账号实测；接口来自网页端，**139 改版后有失效风险**。
@@ -143,10 +156,13 @@ yun139-downloader/
 │   ├── downloader.py    # 分段并发下载、断点续传、队列
 │   ├── main.py          # FastAPI：配置、浏览、任务、分享
 │   ├── config.py        # /data/config.json
+│   ├── preflight.py     # 启动自检：目录权限、源码可读、磁盘余量
 │   └── static/          # 单页面板
+├── docker-entrypoint.py # PUID/PGID 降权、端口与反代真实 IP
 ├── tests/
 │   ├── e2e_local.py     # 假 139 + Range 文件服务
-│   └── api_smoke.py     # 面板 API
+│   ├── api_smoke.py     # 面板 API
+│   └── preflight_smoke.py  # 启动自检
 ├── Dockerfile
 ├── docker-compose.yml
 └── LICENSE              # AGPL-3.0
@@ -165,6 +181,7 @@ OpenList 的 `139Yun` 驱动（AGPL-3.0），并用 Python 重写实现，因此
 
 ```bash
 pip install -r requirements.txt
+python tests/preflight_smoke.py
 python tests/e2e_local.py
 python tests/api_smoke.py
 uvicorn app.main:app --reload --port 8500

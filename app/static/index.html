@@ -76,11 +76,19 @@ th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){display:none}}
   <span class="pill"><span id="olDot" class="dot"></span><span id="olState">检测中</span></span>
   <span class="pill" id="acctPill" hidden>账号 <b id="acct"></b></span>
   <span class="pill">磁盘剩余 <b id="diskFree">-</b></span>
+  <span class="pill" id="verPill" hidden></span>
   <span class="spacer"></span>
   <button class="ghost" onclick="openSettings()">设置</button>
 </header>
 
 <main>
+  <div class="card" id="secWarn" hidden style="border-color:#f3c0bc;background:#fff6f5">
+    <b style="color:#b42318">面板未设置访问密码</b>
+    <div class="muted" style="margin-top:4px">
+      任何能访问该端口的人都可以提交下载任务。请为容器配置环境变量
+      <code>PANEL_PASSWORD</code>，或用 <code>PANEL_PASSWORD_FILE</code> 挂载密钥文件后重启。
+    </div>
+  </div>
   <div class="tabs">
     <div class="tab active" data-tab="browse" onclick="switchTab('browse')">我的云盘</div>
     <div class="tab" data-tab="tasks" onclick="switchTab('tasks')">任务队列 <b id="activeCount"></b></div>

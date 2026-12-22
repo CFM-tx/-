@@ -1,5 +1,45 @@
 # 变更记录
 
+## v1.0.3 — 2026-12-23
+
+本版全部改动来自一次真实 fnOS 生产部署（非 root + 反代 + 公网入口）暴露的问题，
+目标是「部署失败时能自己看懂原因」。
+
+### 新增
+
+- **启动自检**（`app/preflight.py`）：启动时检查数据目录可写、下载目录可写、源码可读、下载盘剩余空间。
+  - 数据目录不可写：打印中文诊断（当前 uid/gid、目录属主与权限、可直接复制的 `chown` 命令）并以退出码 `2` 退出，
+    避免出现「容器在跑、凭据在内存里、配置却落不了盘」的假存活。
+  - 下载目录不可写：仅告警并继续启动，可在面板里改目录；`/healthz` 会返回逐项结果。
+- **健康检查实义化**：`/healthz` 返回 `version`、进程 uid 与逐项检查；致命项失败返回 `503`，
+  Docker `HEALTHCHECK` 与反代探活才真正有效。新增 `/api/version`（走面板密码鉴权）。
+- **容器入口**（`docker-entrypoint.py`）：支持 `PUID`/`PGID` 降权（不批量 chown 用户目录）、`PORT`
+  自定义端口、`FORWARDED_ALLOW_IPS` 控制信任的代理来源，并统一加 `--proxy-headers`，
+  反代后面板日志能看到真实客户端 IP。
+- **`PANEL_PASSWORD_FILE`**：密码可从文件读取（compose secrets / docker secret）。
+- **未设密码的可见告警**：启动日志 WARNING + 面板顶部红色提示条（公网裸奔风险）。
+- **CSP 响应头**：`default-src 'self'`、`img-src 'self' data:`、`frame-ancestors 'none'`、
+  `base-uri 'none'`、`form-action 'self'`；面板用了内联 style 与 onclick，故 `script-src/style-src`
+  保留 `'unsafe-inline'`。
+- 面板顶栏显示版本号（读 `/api/version`）。
+
+### 修复
+
+- **`POST /api/config` 先验证再落盘**：新下载目录不可写时返回 `400` 并保持原配置，
+  不再把坏路径写进 `config.json` 让下次启动变成告警。
+- **建任务时目录不可写**：`Downloader.add()` 先写探针文件，失败转为可读的 `400`（原来会 500 或跑到中途才失败）；
+  运行期写盘 `OSError` 在任务上显示为「写盘失败（检查下载目录权限与剩余空间）」。
+- **SIGTERM 优雅关闭**：先置关闭标志停止调度，再取消并等待运行中任务，最后兜底落盘 `tasks.json`。
+  实测 `docker stop` 0 秒退出、无残留 `running` 状态。
+- **Dockerfile 权限写法**：改用 `chmod -R a+rX`。此前若对目录用 `--chmod=644`，
+  目录会失去执行位，非 root 运行时 `ImportError: Could not import module "app.main"`。
+
+### 测试
+
+- 新增 `tests/preflight_smoke.py`：正常目录、路径被普通文件占用、源码缺失、报告含 `chown` 建议、全通过时无噪声。
+- 容器内实测：PUID 降权启动、`/healthz` 200 与 `503/退出码 2`（数据目录不可写）、
+  下载目录不可写时建任务返回 400、无密码告警、SIGTERM 关闭、`e2e_local.py` 全量回归通过。
+
 ## v1.0.2 — 2026-12-23
 
 ### 修复（对应外部评审 1–8、12）

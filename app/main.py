@@ -6,8 +6,10 @@ import base64
 import hmac
 import json
 import os
+import platform
 import re
 import shutil
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,13 +17,32 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config as cfgmod
+from . import __version__, config as cfgmod, preflight
 from .downloader import Downloader
 from .yun139 import Yun139Client, Yun139Error
 
 STATIC_DIR = Path(__file__).parent / "static"
-PANEL_PASSWORD = os.environ.get("PANEL_PASSWORD", "")
+APP_ROOT = Path(__file__).resolve().parent.parent
 state: dict = {"dl": None, "cfg": None, "client": None}
+# 启动自检结果，/healthz 直接读它，避免每次探活都写探针文件
+PREFLIGHT: dict = {"ok": False, "checks": [], "uid": ""}
+
+
+def _load_panel_password() -> str:
+    """面板密码既可用环境变量，也可用文件（compose secrets / docker secret）。"""
+    pw = os.environ.get("PANEL_PASSWORD", "").strip()
+    if pw:
+        return pw
+    secret = os.environ.get("PANEL_PASSWORD_FILE", "").strip()
+    if secret:
+        try:
+            return Path(secret).read_text("utf-8").strip()
+        except OSError as e:
+            print(f"[启动] 读取 PANEL_PASSWORD_FILE 失败：{e}", file=sys.stderr, flush=True)
+    return ""
+
+
+PANEL_PASSWORD = _load_panel_password()
 
 LINK_RE = re.compile(r"/share/([A-Za-z0-9_\-]+)")
 
@@ -30,6 +51,26 @@ LINK_RE = re.compile(r"/share/([A-Za-z0-9_\-]+)")
 async def lifespan(app: FastAPI):
     cfg = cfgmod.load()
     cfg["_data_dir"] = str(cfgmod.DATA_DIR)
+    # 先自检目录与权限：非 root 运行 + 卷属主不对是最常见的部署故障
+    report = preflight.run(cfgmod.DATA_DIR, Path(cfg["download_root"]), APP_ROOT)
+    PREFLIGHT.clear()
+    PREFLIGHT.update(report)
+    msg = preflight.format_report(report)
+    if msg:
+        print(msg, file=sys.stderr, flush=True)
+    if not report["ok"]:
+        print(f"[启动] yun139-downloader v{__version__} 自检未通过，进程退出。",
+              file=sys.stderr, flush=True)
+        # 用 os._exit 直接退出：raise SystemExit 会被 Starlette 包成一大段 traceback，
+        # 部署时容易被误判成代码崩溃，真正的权限诊断反而被淹掉
+        sys.stderr.flush()
+        os._exit(2)
+    if not PANEL_PASSWORD:
+        print("[启动] 警告：面板未设置密码，任何能访问端口的人都能提交下载任务。"
+              "请配置 PANEL_PASSWORD 或 PANEL_PASSWORD_FILE。", file=sys.stderr, flush=True)
+    print(f"[启动] yun139-downloader v{__version__} 就绪：数据目录={cfgmod.DATA_DIR}，"
+          f"下载目录={cfg['download_root']}，进程={report['uid']}，"
+          f"面板密码={'已设置' if PANEL_PASSWORD else '未设置'}", flush=True)
     state["cfg"] = cfg
     state["client"] = _make_client(cfg)
     state["dl"] = Downloader(cfg, resolver=state["client"].resolve_link)
@@ -53,6 +94,13 @@ async def guard(request: Request, call_next):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    # 面板页面使用内联 style 与 onclick，script/style 需保留 unsafe-inline；
+    # 其余资源全部收敛到本站，避免公网反代下被注入外部脚本
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'self'")
     return resp
 
 
@@ -94,7 +142,22 @@ async def index():
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True}
+    """给 Docker HEALTHCHECK 与反代探活用，区分致命项与告警项。"""
+    fatal_ok = all(c["ok"] for c in PREFLIGHT.get("checks", []) if c["level"] == preflight.FATAL)
+    body = {
+        "ok": bool(PREFLIGHT.get("ok")) and fatal_ok,
+        "version": __version__,
+        "uid": PREFLIGHT.get("uid", ""),
+        "checks": [{"name": c["name"], "ok": c["ok"], "level": c["level"],
+                    "detail": c["detail"]} for c in PREFLIGHT.get("checks", [])],
+    }
+    return JSONResponse(body, status_code=200 if body["ok"] else 503)
+
+
+@app.get("/api/version")
+async def version():
+    return {"version": __version__, "python": platform.python_version(),
+            "preflight_ok": bool(PREFLIGHT.get("ok"))}
 
 
 # ---------- 配置 ----------
@@ -124,9 +187,21 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
                 raise HTTPException(400, f"{key} 必须是数字")
     if "auto_start" in payload:
         c["auto_start"] = bool(payload["auto_start"])
+    # 先确认新目录真的可写再落盘，防止把不可写路径写进 config.json，重启即告警
+    root = Path(c["download_root"])
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        probe = root / ".write-test"
+        probe.write_text("", "utf-8")
+        probe.unlink()
+    except OSError as e:
+        raise HTTPException(400, f"下载目录不可写：{e.strerror or e}（可检查属主或换一个目录）")
     cfgmod.save(c)
-    Path(c["download_root"]).mkdir(parents=True, exist_ok=True)
     dl().cfg = c
+    checks = PREFLIGHT.setdefault("checks", [])
+    for i, item in enumerate(checks):
+        if item["name"] == "下载目录":
+            checks[i] = preflight.probe_writable(root, "下载目录", preflight.WARN)
     return {"ok": True}
 
 
@@ -320,7 +395,11 @@ async def create_tasks(payload: dict = Body(...)):  # noqa: B008
                       "name": str(item.get("name") or ""),
                       "size": size})
     # 目标目录固定为配置里的 download_root，不接受客户端传来的任意路径
-    views = await dl().add(clean)
+    try:
+        views = await dl().add(clean)
+    except Yun139Error as e:
+        # 目录不可写等可读错误回 400，别用 500 把栈糊到前端
+        raise HTTPException(400, str(e))
     if not views:
         raise HTTPException(409, "这些文件已经在任务队列里了")
     return {"ok": True, "tasks": views}

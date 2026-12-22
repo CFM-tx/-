@@ -3,10 +3,13 @@
 services:
   puller:
     build: .
-    image: yun139-downloader:latest
+    image: yun139-downloader:1.0.3
     container_name: yun139-downloader
-    # fnOS 上一般用 admin 的 1000:1001；下载目录必须对该 UID 可写
-    user: "1000:1001"
+    # 两种指定运行用户的写法，二选一：
+    #   1) 直接写死 user（最直观）
+    #   2) 用 .env 里的 PUID/PGID 让入口脚本降权（推荐，群晖/Unraid 习惯）
+    # 注意：写了 user: 之后 PUID/PGID 会被忽略
+    # user: "1000:1001"
     restart: unless-stopped
     init: true
     security_opt:
@@ -18,8 +21,15 @@ services:
     environment:
       - TZ=Asia/Shanghai
       - DOWNLOAD_ROOT=/downloads
+      # 反代/面板日志里的真实 IP：nginx 与容器同机用 127.0.0.1，走 bridge 用 *
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
-      # 配置与任务队列
+      # 配置与任务队列（属主必须是运行 UID，否则启动自检会报错并给出 chown 命令）
       - ./puller-data:/data
       # 改成你的下载目录，注意属主
       - ./downloads:/downloads
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
