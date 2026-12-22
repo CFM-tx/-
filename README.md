@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v1.0.3` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v2.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -10,7 +10,7 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 
 **一个容器、一个进程，不依赖 OpenList / AList / aria2 或任何其他网盘软件。**
 
-浏览中国移动云盘（139）目录 → 勾选文件 → 多线程分段下载到 NAS 本地盘，带任务队列、实时速度、暂停/继续、断点续传；分享链接直接粘进来就能浏览、下载。
+浏览中国移动云盘（139）目录 → 点文件下载 → 多线程分段下载到 NAS 本地盘，带任务队列、实时速度、暂停/继续、断点续传；分享链接直接粘进来就能浏览、下载。
 
 ```
 浏览器 ──HTTP──> yun139-downloader（FastAPI 单进程）
@@ -20,6 +20,22 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
                           │
                           └──> /downloads（NAS 本地盘）
 ```
+
+## 界面预览
+
+演示数据，实际以你的云盘内容为准。
+
+| 网盘文件 | 下载任务 |
+|---|---|
+| ![网盘文件](docs/screenshots/browse.png) | ![下载任务](docs/screenshots/tasks.png) |
+
+| 网速详情 | 账号管理 |
+|---|---|
+| ![网速详情](docs/screenshots/speed.png) | ![账号管理](docs/screenshots/account.png) |
+
+移动端：
+
+<img src="docs/screenshots/mobile.png" alt="移动端" width="320">
 
 ## 支持范围
 
@@ -40,6 +56,8 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 直接可用两套样板：[`docker-compose.deploy.yml`](docker-compose.deploy.yml) + [`.env.example`](.env.example)。
 
 要点：容器建议以 `user: "1000:1001"` 或 `PUID/PGID` 运行，下载目录要对该 UID 可写。
+v2.0.0 起面板按「网盘文件 / 下载任务 / 网速详情 / 分享链接」四个视图组织，账号管理里带授权状态与下载盘容量卡片；后端接口不变。
+
 v1.0.3 起启动会做自检：数据目录不可写直接打印中文诊断并以退出码 2 退出；下载目录不可写则继续启动，
 在面板里换目录即可，同时 `/healthz` 会带上逐项检查结果。
 

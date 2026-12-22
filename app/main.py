@@ -10,6 +10,7 @@ import platform
 import re
 import shutil
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -269,6 +270,47 @@ async def status():
     except OSError:
         info["disk"] = None
     return info
+
+
+@app.get("/api/account")
+async def account():
+    """账号卡片数据：脱敏手机号、授权到期、下载盘空间。
+
+    139 云的容量/VIP 需要额外的用户域接口（userDomainId 只在 Cookie 登录里才有），
+    授权串登录拿不到，所以这里只给本机下载盘，不回传凭据本身。
+    """
+    c = cfg()
+    client = state["client"]
+    acct = ""
+    ready = False
+    err = ""
+    try:
+        await client.ensure_ready()
+        ready = True
+        acct = client.account
+    except Exception as e:  # noqa: BLE001
+        err = str(e)
+    masked = acct[:3] + "****" + acct[-4:] if len(acct) >= 7 else acct
+    expiry = int(getattr(client, "_expiry_ms", 0) or 0)
+    days_left = None
+    if expiry:
+        days_left = max(0, int((expiry - time.time() * 1000) / 86400000))
+    disk = None
+    try:
+        du = shutil.disk_usage(c["download_root"])
+        disk = {"total": du.total, "used": du.used, "free": du.free}
+    except OSError:
+        pass
+    return {
+        "ready": ready,
+        "account": masked,
+        "expiry_ms": expiry,
+        "days_left": days_left,
+        "download_root": c["download_root"],
+        "disk": disk,
+        "error": err,
+        "version": __version__,
+    }
 
 
 # ---------- 浏览 ----------

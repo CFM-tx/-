@@ -2,197 +2,274 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>移动云下载器</title>
-<style>
-:root{--bg:#f5f7fb;--card:#fff;--line:#e6eaf2;--text:#101828;--muted:#667085;--blue:#1667d9;--green:#12b76a;--red:#d92d20;--amber:#dc6803}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;padding:13px 20px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
-header h1{font-size:17px;margin:0;font-weight:650}
-header h1 span{color:var(--blue)}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:12px;background:#fafbff}
-.dot{width:7px;height:7px;border-radius:50%;background:#c8cedb}
-.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
-.spacer{flex:1}
-button{cursor:pointer;font:inherit;border:1px solid var(--line);background:#fff;color:var(--text);padding:7px 13px;border-radius:9px;transition:.15s}
-button:hover{border-color:#b9c6e0}
-button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
-button.ghost{background:transparent}
-button.sm{padding:4px 9px;font-size:12px;border-radius:7px}
-button.danger{color:var(--red)}
-button:disabled{opacity:.5;cursor:not-allowed}
-main{max-width:1120px;margin:18px auto 80px;padding:0 16px}
-.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
-.tab{padding:8px 16px;border-radius:10px;background:#fff;border:1px solid var(--line);cursor:pointer;color:var(--muted)}
-.tab.active{background:var(--blue);border-color:var(--blue);color:#fff}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.crumb{font-size:13px;color:var(--muted);display:flex;gap:5px;flex-wrap:wrap}
-.crumb b{cursor:pointer;color:var(--blue);font-weight:500}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbff}
-tr:last-child td{border-bottom:none}
-.fname{display:flex;align-items:center;gap:8px;min-width:0}
-.fname .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
-.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:#eef2fb;color:var(--blue);white-space:nowrap}
-.muted{color:var(--muted)}
-.bar{height:8px;background:#eef1f7;border-radius:99px;overflow:hidden;min-width:110px}
-.bar>i{display:block;height:100%;background:linear-gradient(90deg,#3b82f6,#12b76a);width:0}
-.st{font-size:12px;padding:2px 8px;border-radius:6px;white-space:nowrap}
-.st.queued{background:#f2f4f7;color:#475467}
-.st.running,.st.pausing{background:#e8f1ff;color:var(--blue)}
-.st.paused{background:#fff6e5;color:var(--amber)}
-.st.completed{background:#e7f8ef;color:var(--green)}
-.st.failed{background:#fdecea;color:var(--red)}
-.st.canceled{background:#f2f4f7;color:#98a2b3}
-.acts{display:flex;gap:6px;flex-wrap:wrap}
-.empty{padding:26px;text-align:center;color:var(--muted)}
-input[type=text],input[type=password],input[type=number],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}
-textarea{resize:vertical;min-height:64px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
-.modal{position:fixed;inset:0;background:rgba(16,24,40,.42);display:none;align-items:flex-start;justify-content:center;z-index:20;padding:5vh 16px;overflow:auto}
-.modal.show{display:flex}
-.sheet{background:#fff;border-radius:16px;max-width:660px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(16,24,40,.18)}
-.sheet h2{margin:0 0 4px;font-size:18px}
-.sheet p.sub{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.6}
-.field{margin-bottom:12px}
-.field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
-.field .hint{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.sheet .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
-.modes{display:flex;gap:14px;margin-bottom:12px;font-size:13px}
-.modes label{display:flex;align-items:center;gap:5px;cursor:pointer}
-.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#101828;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:30;max-width:88vw}
-.toast.show{opacity:1}
-.toast.err{background:#b42318}
-@media(max-width:720px){.grid2{grid-template-columns:1fr}.fname .nm{max-width:150px}
-th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){display:none}}
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6bff'/%3E%3Cpath d='M12 6v8m-3.5-3.5L12 14l3.5-3.5M7 18h10' stroke='white' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<title>移动云下载器 · 139 Cloud Downloader</title>
+<link rel="stylesheet" href="/static/style.css?v=2.0.0">
 </head>
 <body>
+
 <header>
-  <h1>移动云<span>下载器</span></h1>
-  <span class="pill"><span id="olDot" class="dot"></span><span id="olState">检测中</span></span>
-  <span class="pill" id="acctPill" hidden>账号 <b id="acct"></b></span>
-  <span class="pill">磁盘剩余 <b id="diskFree">-</b></span>
-  <span class="pill" id="verPill" hidden></span>
-  <span class="spacer"></span>
-  <button class="ghost" onclick="openSettings()">设置</button>
+  <div class="hd">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4v11"/><path d="m7.5 11 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/>
+      </svg>
+    </div>
+    <div class="brand">
+      <h1>139 下载器<span class="ver" id="verBadge">v2.0.0</span></h1>
+      <div class="sub">China Mobile Cloud · 自托管下载面板</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="hd-actions">
+      <div class="menu-wrap">
+        <button class="hd-btn" id="settingsBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+          </svg>
+          <span>设置</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="dropdown" id="settingsMenu">
+          <h3>下载设置</h3>
+          <p>改完即时生效，凭据在账号管理里单独维护。</p>
+          <div class="field">
+            <label>下载保存目录</label>
+            <input type="text" id="cfgDownload" placeholder="/downloads">
+            <div class="hint">容器内路径，需要和 compose 的挂载对应</div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>同时下载任务</label><input type="number" id="cfgMaxTasks" min="1" max="8"></div>
+            <div class="field"><label>单任务分段线程</label><input type="number" id="cfgThreads" min="1" max="32"></div>
+          </div>
+          <div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <input type="checkbox" id="cfgAuto" style="width:auto">
+            <label for="cfgAuto" style="margin:0;font-weight:500">新建任务后自动开始</label>
+          </div>
+          <div class="foot">
+            <button type="button" id="settingsCancel">关闭</button>
+            <button type="button" class="primary" id="settingsSave">保存设置</button>
+          </div>
+        </div>
+      </div>
+      <button class="hd-btn" id="accountBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5"/>
+        </svg>
+        <span>账号管理</span>
+      </button>
+    </div>
+  </div>
 </header>
 
 <main>
-  <div class="card" id="secWarn" hidden style="border-color:#f3c0bc;background:#fff6f5">
-    <b style="color:#b42318">面板未设置访问密码</b>
-    <div class="muted" style="margin-top:4px">
-      任何能访问该端口的人都可以提交下载任务。请为容器配置环境变量
-      <code>PANEL_PASSWORD</code>，或用 <code>PANEL_PASSWORD_FILE</code> 挂载密钥文件后重启。
+  <div class="banner warn" id="warnBanner" hidden>
+    <div class="bi">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.8 2.5 17.5A1.7 1.7 0 0 0 4 20h16a1.7 1.7 0 0 0 1.5-2.5L13.7 3.8a1.7 1.7 0 0 0-3 0z"/></svg>
     </div>
+    <div>
+      <div class="bt">面板尚未设置访问密码</div>
+      <div class="bs">任何能访问该端口的人都能提交下载任务。请配置 PANEL_PASSWORD 或 PANEL_PASSWORD_FILE 后重启容器。</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="x" type="button" data-dismiss="warnBanner">×</button>
   </div>
-  <div class="tabs">
-    <div class="tab active" data-tab="browse" onclick="switchTab('browse')">我的云盘</div>
-    <div class="tab" data-tab="tasks" onclick="switchTab('tasks')">任务队列 <b id="activeCount"></b></div>
-    <div class="tab" data-tab="share" onclick="switchTab('share')">分享链接</div>
+
+  <div class="tabs" id="tabbar">
+    <button class="tab active" type="button" data-tab="browse">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h9A1.5 1.5 0 0 1 21 10v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+      网盘文件
+    </button>
+    <button class="tab" type="button" data-tab="tasks">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      下载任务 <span class="count" id="taskCount" hidden>0</span>
+    </button>
+    <button class="tab" type="button" data-tab="speed">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 3-6H21"/></svg>
+      网速详情
+    </button>
+    <button class="tab" type="button" data-tab="share">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6.5" r="2.4"/><circle cx="18" cy="17.5" r="2.4"/><path d="m8.2 11 7.6-3.5M8.2 13l7.6 3.5"/></svg>
+      分享链接
+    </button>
   </div>
 
   <section id="tab-browse">
     <div class="card">
-      <div class="row">
-        <button onclick="navUp()">上一级</button>
-        <button onclick="reloadDir()">刷新</button>
-        <div class="crumb" id="crumb"></div>
-        <span class="spacer"></span>
-        <span class="muted" id="selCount">已选 0 项</span>
-        <button class="primary" onclick="downloadSelected()">下载选中</button>
+      <div class="card-hd">
+        <div>
+          <h2>全部文件</h2>
+          <div class="sub">浏览中国移动云盘 139 的文件目录</div>
+        </div>
+        <div class="spacer"></div>
+        <span class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.7-3.7"/></svg>
+          <input type="text" id="searchInput" placeholder="搜索当前目录">
+        </span>
+        <button class="icon" type="button" id="refreshFiles" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
       </div>
-    </div>
-    <div class="card" style="padding:0;overflow:hidden">
-      <table>
-        <thead><tr><th style="width:38px"><input type="checkbox" id="selAll" onchange="toggleAll(this.checked)"></th><th>名称</th><th style="width:110px">大小</th><th style="width:150px">修改时间</th><th style="width:80px"></th></tr></thead>
-        <tbody id="fileBody"><tr><td colspan="5" class="empty">正在读取目录…</td></tr></tbody>
-      </table>
+      <div class="pathbar">
+        <div class="dest">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 11 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+          下载到：<b id="destPath">/downloads</b>
+        </div>
+        <span class="crumb" id="crumb"></span>
+        <div class="spacer"></div>
+        <span id="diskHint">磁盘剩余 —</span>
+      </div>
+      <div class="card-bd tight">
+        <table>
+          <colgroup><col style="width:auto"><col style="width:110px"><col style="width:170px"><col style="width:120px"></colgroup>
+          <thead><tr>
+            <th>名称</th><th>大小</th><th>更新时间</th><th style="text-align:right">操作</th>
+          </tr></thead>
+          <tbody id="fileBody"><tr><td colspan="4" class="empty">正在读取目录…</td></tr></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
   <section id="tab-tasks" hidden>
     <div class="card">
-      <div class="row">
-        <span class="muted" id="taskSummary">暂无任务</span>
-        <span class="spacer"></span>
-        <button class="sm" onclick="clearFinished()">清空已完成</button>
+      <div class="card-hd">
+        <div>
+          <h2>下载任务</h2>
+          <div class="sub">总速度：<span id="taskSpeed">—</span> · <span id="taskSummary">暂无任务</span></div>
+        </div>
+        <div class="spacer"></div>
+        <button class="ghost sm" type="button" id="clearFinished">清空已完成</button>
+        <button class="icon" type="button" id="refreshTasks" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
       </div>
+      <div class="card-bd" id="taskBody"><div class="empty">还没有任务，去网盘文件里挑一个下载。</div></div>
     </div>
-    <div class="card" style="padding:0;overflow:hidden">
-      <table>
-        <thead><tr><th>文件</th><th style="width:230px">进度</th><th style="width:120px">速度</th><th style="width:90px">状态</th><th style="width:170px">操作</th></tr></thead>
-        <tbody id="taskBody"><tr><td colspan="5" class="empty">还没有任务</td></tr></tbody>
-      </table>
+  </section>
+
+  <section id="tab-speed" hidden>
+    <div class="card">
+      <div class="card-hd">
+        <div>
+          <h2>网速详情</h2>
+          <div class="sub" id="speedSub">暂无活动的下载任务</div>
+        </div>
+        <div class="spacer"></div>
+        <button class="icon" type="button" id="refreshSpeed" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
+      <div class="card-bd">
+        <div class="speed-hero">
+          <div>
+            <div class="speed-now" id="speedNow">0 B/s<small>当前总速度</small></div>
+            <div class="speed-sub" id="speedPeak">峰值 —</div>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="speedChart"></canvas>
+          <div class="legend"><span class="k"><i class="sw"></i>总速度</span><span>最近 2 分钟</span></div>
+        </div>
+      </div>
+      <div class="card-bd tight" id="speedRows"><div class="empty">开始下载后，这里会显示每个任务的速度。</div></div>
     </div>
   </section>
 
   <section id="tab-share" hidden>
     <div class="card">
-      <p class="muted" style="margin-top:0">粘贴中国移动云盘的分享链接（形如 https://yun.139.com/w/#/share/xxxx），直接浏览并下载，不需要另外装网盘工具。</p>
-      <div class="row">
-        <input type="text" id="shareLink" placeholder="分享链接或分享 ID" style="flex:1;min-width:200px">
-        <input type="text" id="sharePwd" placeholder="提取码（可空）" style="flex:0 0 120px">
-        <button class="primary" onclick="addShare()">解析并浏览</button>
+      <div class="card-hd">
+        <div><h2>分享链接</h2><div class="sub">粘贴 139 分享链接，直接浏览并下载</div></div>
       </div>
-    </div>
-    <div class="card" style="padding:0;overflow:hidden">
-      <table>
-        <thead><tr><th>最近的分享</th><th style="width:150px">操作</th></tr></thead>
-        <tbody id="shareBody"><tr><td colspan="2" class="empty">暂无记录</td></tr></tbody>
-      </table>
+      <div class="card-bd">
+        <div class="share-form">
+          <input type="text" id="shareLink" placeholder="https://yun.139.com/w/#/share/xxxx 或分享 ID">
+          <input type="text" id="sharePwd" placeholder="提取码（可空）">
+          <button class="primary" type="button" id="openShareBtn">解析并浏览</button>
+        </div>
+      </div>
+      <div class="card-hd" style="border-top:1px solid var(--line)">
+        <div><h2 style="font-size:14px">最近解析</h2></div>
+      </div>
+      <div id="shareList"><div class="empty">暂无记录</div></div>
     </div>
   </section>
 </main>
 
-<div class="modal" id="settingsModal">
+<footer>139 下载器 v2.0.0 · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
+
+<div class="modal" id="accountModal">
   <div class="sheet">
-    <h2>账号与设置</h2>
-    <p class="sub">两种登录方式二选一。登录成功后凭据只保存在本机 <code>/data/config.json</code>，不会上传到任何服务器。</p>
-    <div class="modes">
-      <label><input type="radio" name="mode" value="authorization" checked onchange="switchMode()"> 授权串</label>
-      <label><input type="radio" name="mode" value="cookies" onchange="switchMode()"> 邮箱 Cookie + 手机号</label>
+    <div class="sheet-hd">
+      <h2>账号管理</h2>
+      <button class="x" type="button" data-close="accountModal">×</button>
     </div>
-    <div id="modeAuth">
-      <div class="field">
-        <label>授权串（Authorization）</label>
-        <textarea id="cfgAuth" placeholder="粘贴 Basic 后面那段 base64，不要带 Basic"></textarea>
-        <div class="hint">获取：浏览器打开 yun.139.com 登录，F12 → 网络 → 找 file/list 请求 → 请求头 Authorization，复制 Basic 后面的内容。</div>
+    <div class="sheet-bd">
+      <div class="state-line">当前状态：<b id="acctState">检测中</b></div>
+
+      <div class="acct-card">
+        <div class="acct-top">
+          <div class="avatar" id="acctAvatar">139</div>
+          <div style="min-width:0">
+            <div class="acct-name" id="acctName">未登录</div>
+            <div class="acct-tags">
+              <span class="vip" id="acctVip">未授权</span>
+              <span class="acct-sub" id="acctExpiry">授权有效期 —</span>
+            </div>
+          </div>
+          <button class="refresh" type="button" id="refreshAcct" title="刷新账号信息">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+          </button>
+        </div>
+        <div class="space">
+          <div class="space-hd"><span>下载盘空间</span><span id="acctSpaceText">—</span></div>
+          <div class="space-bar"><i id="acctSpaceBar" style="width:0"></i></div>
+        </div>
+      </div>
+      <div class="pw-warn" id="pwWarn" hidden>面板未设置访问密码，公网暴露时请先配置 PANEL_PASSWORD。</div>
+
+      <div class="mode-tabs">
+        <button type="button" class="active" data-mode="authorization" id="modeAuthBtn">授权串登录</button>
+        <button type="button" data-mode="cookies" id="modeCookiesBtn">Cookie 登录</button>
+      </div>
+
+      <div class="mode-pane show" id="paneAuth">
+        <div class="field">
+          <label>授权串（Authorization）</label>
+          <textarea id="cfgAuth" placeholder="粘贴 Basic 后面那段 base64，也可以整行带 Basic 粘进来"></textarea>
+          <details class="howto">
+            <summary>如何获取授权串</summary>
+            <div class="steps">
+              1. 浏览器打开 <code>yun.139.com</code> 并登录<br>
+              2. F12 → 网络 → 任意 <code>file/list</code> 请求 → 请求头 <code>Authorization</code><br>
+              3. 复制 <code>Basic</code> 后面那段，或整行粘贴，面板会自动去掉前缀
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="mode-pane" id="paneCookies">
+        <div class="field">
+          <label>邮箱 Cookie</label>
+          <textarea id="cfgCookies" placeholder="mail.10086.cn 的完整 Cookie（需含 Os_Sso_Sid 与 RMKEY）"></textarea>
+        </div>
+        <div class="field">
+          <label>手机号</label>
+          <input type="text" id="cfgUser" placeholder="登录移动云盘的手机号">
+          <div class="hint">需要先在 mail.10086.cn 登录，Cookie 只在本机 /data/config.json 保存。</div>
+        </div>
       </div>
     </div>
-    <div id="modeCookies" hidden>
-      <div class="field">
-        <label>邮箱 Cookie</label>
-        <textarea id="cfgCookies" placeholder="mail.10086.cn 的完整 Cookie（需含 Os_Sso_Sid 与 RMKEY）"></textarea>
-      </div>
-      <div class="field">
-        <label>手机号</label>
-        <input type="text" id="cfgUser" placeholder="登录移动云盘的手机号">
-      </div>
-    </div>
-    <div class="grid2">
-      <div class="field"><label>下载保存目录</label><input type="text" id="cfgDownload" placeholder="/downloads"><div class="hint">容器内路径，和 compose 挂载对应</div></div>
-      <div class="field"><label>单任务分段线程</label><input type="number" id="cfgThreads" min="1" max="32"></div>
-    </div>
-    <div class="grid2">
-      <div class="field"><label>同时下载任务数</label><input type="number" id="cfgMaxTasks" min="1" max="10"></div>
-      <div class="field"><label>新建任务后自动开始</label><input type="checkbox" id="cfgAuto" style="width:auto;margin-top:8px"></div>
-    </div>
-    <div class="foot">
-      <button onclick="closeSettings()">取消</button>
-      <button class="primary" onclick="loginAndSave()">登录并保存</button>
-    </div>
-    <div class="foot" style="justify-content:space-between;margin-top:6px">
-      <button class="sm" onclick="saveOnly()">只保存下载设置</button>
-      <span class="muted" style="font-size:12px" id="loginState"></span>
+    <div class="sheet-ft">
+      <span class="login-state" id="loginState"></span>
+      <button type="button" data-close="accountModal">关闭</button>
+      <button class="primary" type="button" id="loginBtn">保存并登录</button>
     </div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=2.0.0"></script>
 </body>
 </html>

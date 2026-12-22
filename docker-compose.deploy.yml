@@ -3,7 +3,7 @@
 services:
   puller:
     build: .
-    image: yun139-downloader:1.0.3
+    image: yun139-downloader:2.0.0
     container_name: yun139-downloader
     # 两种指定运行用户的写法，二选一：
     #   1) 直接写死 user（最直观）

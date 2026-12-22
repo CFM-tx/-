@@ -121,6 +121,12 @@ with TestClient(app) as c:
     assert s["ready"] is True and s["account"].startswith("138")
     print("[OK] 状态：", s["account"], "磁盘剩余", s["disk"]["free"])
 
+    r = c.get("/api/account")
+    a = r.json()
+    assert a["ready"] is True and a["account"].startswith("138") and a["disk"]["total"] > 0
+    assert "authorization" not in a and "mail_cookies" not in a
+    print("[OK] 账号卡片：", a["account"], "到期剩余", a["days_left"], "天")
+
     r = c.get("/")
     assert r.status_code == 200 and "移动云" in r.text
     print("[OK] 首页")
