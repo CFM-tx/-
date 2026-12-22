@@ -17,7 +17,7 @@ services:
       # - PGID=1001
       # 反代后记录真实客户端 IP
       # - FORWARDED_ALLOW_IPS=*
-      # - PANEL_PASSWORD=设置一个面板密码，防止局域网内裸奔
+      # - PANEL_PASSWORD=设置访问令牌，防止局域网内裸奔
       # - MAX_TASKS=2
       # - THREADS=8
       # 也可以直接用环境变量注入凭据，省得在面板里填（注意别把文件提交到公开仓库）

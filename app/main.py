@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import platform
@@ -10,14 +11,15 @@ import re
 import shutil
 import sys
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, config as cfgmod, preflight
+from . import __version__, auth, config as cfgmod, logs, preflight
 from .downloader import Downloader
 from .yun139 import Yun139Client, Yun139Error
 
@@ -50,11 +52,18 @@ async def lifespan(app: FastAPI):
         sys.stderr.flush()
         os._exit(2)
     if not auth.enabled():
-        print("[启动] 警告：面板未设置密码，任何能访问端口的人都能提交下载任务。"
-              "请配置 PANEL_PASSWORD 或在面板里设置密码。", file=sys.stderr, flush=True)
+        logs.add("warn", "访问令牌验证未启用",
+                 "任何能访问端口的人都能提交下载任务；建议在「设置 → 访问令牌」里启用。")
+        print("[启动] 警告：面板未启用访问令牌，任何能访问端口的人都能提交下载任务。"
+              "请配置 PANEL_PASSWORD 或在面板里启用访问令牌。", file=sys.stderr, flush=True)
+    else:
+        logs.add("info", "访问令牌验证已启用", f"来源：{auth.source()}，配置文件：{auth.settings_path()}")
     print(f"[启动] yun139-downloader v{__version__} 就绪：数据目录={cfgmod.DATA_DIR}，"
           f"下载目录={cfg['download_root']}，进程={report['uid']}，"
-          f"面板密码={'已设置（' + auth.source() + '）' if auth.enabled() else '未设置'}", flush=True)
+          f"访问令牌={'已启用（' + auth.source() + '）' if auth.enabled() else '未启用'}", flush=True)
+    logs.add("success", "服务启动完成",
+             f"v{__version__}，下载目录 {cfg['download_root']}，"
+             f"并发 {cfg['max_tasks']}，线程 {cfg['threads']}，进程 {report['uid']}")
     state["cfg"] = cfg
     state["client"] = _make_client(cfg)
     state["dl"] = Downloader(cfg, resolver=state["client"].resolve_link)
@@ -73,7 +82,7 @@ async def guard(request: Request, call_next):
     if request.url.path.startswith("/api") and auth.enabled():
         key = request.headers.get("x-panel-key") or request.cookies.get("panel_key") or ""
         if not auth.verify(key):
-            return JSONResponse({"detail": "面板密码错误"}, status_code=401)
+            return JSONResponse({"detail": "访问令牌错误"}, status_code=401)
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -141,7 +150,52 @@ async def healthz():
 @app.get("/api/version")
 async def version():
     return {"version": __version__, "python": platform.python_version(),
+            "platform": platform.system().lower() + "/" + platform.machine(),
+            "uid": PREFLIGHT.get("uid", ""),
             "preflight_ok": bool(PREFLIGHT.get("ok"))}
+
+
+# ---------- 日志与诊断 ----------
+@app.get("/api/logs")
+async def get_logs(limit: int = 500, q: str = "", level: str = ""):
+    return logs.snapshot(limit=limit, query=q, level=level)
+
+
+@app.delete("/api/logs")
+async def clear_logs():
+    logs.clear()
+    logs.add("info", "日志已清空", "由面板操作")
+    return {"ok": True}
+
+
+@app.get("/api/diagnostics.zip")
+async def download_diagnostics():
+    c = dict(cfg())
+    safe_cfg = {k: v for k, v in c.items() if k not in ("_data_dir", "recent_shares")}
+    safe_cfg["authorization"] = "已配置" if c.get("authorization") else ""
+    safe_cfg["mail_cookies"] = "已配置" if c.get("mail_cookies") else ""
+    runtime = {
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "version": __version__,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "uid": PREFLIGHT.get("uid", ""),
+        "data_dir": str(cfgmod.DATA_DIR),
+        "access_token_enabled": auth.enabled(),
+        "access_token_source": auth.source(),
+        "preflight_ok": bool(PREFLIGHT.get("ok")),
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("runtime.json", json.dumps(runtime, ensure_ascii=False, indent=2))
+        z.writestr("config.redacted.json", json.dumps(safe_cfg, ensure_ascii=False, indent=2))
+        z.writestr("preflight.json", json.dumps(PREFLIGHT, ensure_ascii=False, indent=2))
+        z.writestr("tasks.json", json.dumps(dl().list_views(), ensure_ascii=False, indent=2))
+        z.writestr("logs.json", json.dumps(logs.snapshot(500)["items"], ensure_ascii=False, indent=2))
+    filename = f"yun139-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    logs.add("info", "已生成诊断包", f"{filename}，包含运行信息、脱敏配置、任务与日志")
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 # ---------- 配置 ----------
@@ -154,6 +208,9 @@ async def get_config():
     c["mail_cookies_set"] = bool(c.get("mail_cookies"))
     c["authorization"] = ""
     c["mail_cookies"] = ""
+    c["access_token_enabled"] = auth.enabled()
+    c["access_token_source"] = auth.source()
+    c["access_token_path"] = str(auth.settings_path())
     c["panel_password_set"] = auth.enabled()
     c["panel_password_source"] = auth.source()
     return c
@@ -170,6 +227,25 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
                 c[key] = max(1, min(cap, int(payload[key])))
             except (TypeError, ValueError):
                 raise HTTPException(400, f"{key} 必须是数字")
+    for key, cap in (("reserve_gb", 100000), ("retry_count", 20),
+                     ("retry_interval", 3600), ("max_history", 5000)):
+        if payload.get(key) not in (None, ""):
+            try:
+                c[key] = max(0, min(cap, int(payload[key])))
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"{key} 必须是数字")
+    if payload.get("speed_limit_mbps") not in (None, ""):
+        try:
+            c["speed_limit_mbps"] = max(0.0, min(10000.0, float(payload["speed_limit_mbps"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "speed_limit_mbps 必须是数字")
+    if payload.get("name_conflict") not in (None, ""):
+        value = str(payload["name_conflict"])
+        if value not in ("rename", "overwrite", "skip"):
+            raise HTTPException(400, "name_conflict 只能是 rename / overwrite / skip")
+        c["name_conflict"] = value
+    if "notify_browser" in payload:
+        c["notify_browser"] = bool(payload["notify_browser"])
     if "auto_start" in payload:
         c["auto_start"] = bool(payload["auto_start"])
     # 先确认新目录真的可写再落盘，防止把不可写路径写进 config.json，重启即告警
@@ -183,6 +259,10 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
         raise HTTPException(400, f"下载目录不可写：{e.strerror or e}（可检查属主或换一个目录）")
     cfgmod.save(c)
     dl().cfg = c
+    logs.add("info", "下载设置已更新",
+             f"目录 {c['download_root']}，并发 {c['max_tasks']}，线程 {c['threads']}，"
+             f"同名 {c['name_conflict']}，预留 {c['reserve_gb']}GB，"
+             f"限速 {c['speed_limit_mbps'] or '不限'}MB/s")
     checks = PREFLIGHT.setdefault("checks", [])
     for i, item in enumerate(checks):
         if item["name"] == "下载目录":
@@ -190,9 +270,33 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
     return {"ok": True}
 
 
+@app.post("/api/access-token")
+async def update_access_token(payload: dict = Body(...)):  # noqa: B008
+    """启用/停用访问令牌；停用时必须带当前令牌。"""
+    enabled_flag = bool(payload.get("enabled"))
+    token = str(payload.get("token") or "").strip()
+    current = str(payload.get("current_token") or "")
+    try:
+        auth.set_enabled(enabled_flag, token=token, current_token=current)
+    except PermissionError as e:
+        logs.add("warn", "访问令牌设置失败", str(e))
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"访问令牌配置文件写入失败：{e.strerror or e}")
+    if auth.enabled():
+        logs.add("success", "访问令牌设置已更新",
+                 f"验证已启用，来源 {auth.source()}，令牌长度 {len(token) if token else '沿用'}")
+    else:
+        logs.add("warn", "访问令牌验证已停用", "面板现在对任何能访问端口的人开放")
+    return {"ok": True, "enabled": auth.enabled(), "source": auth.source(),
+            "path": str(auth.settings_path())}
+
+
 @app.post("/api/panel-password")
 async def change_panel_password(payload: dict = Body(...)):  # noqa: B008
-    """修改面板密码：老的写进 PBKDF2 派生文件，之后以文件为准。"""
+    """兼容旧接口：修改密码等价于启用访问令牌并写入新值。"""
     old = str(payload.get("old_password") or "")
     new = str(payload.get("new_password") or "").strip()
     if not auth.verify(old):
@@ -207,6 +311,7 @@ async def change_panel_password(payload: dict = Body(...)):  # noqa: B008
         raise HTTPException(400, str(e))
     except OSError as e:
         raise HTTPException(500, f"密码文件写入失败：{e.strerror or e}")
+    logs.add("success", "访问令牌已更新", "通过旧版密码接口修改")
     return {"ok": True, "source": auth.source()}
 
 
@@ -219,8 +324,8 @@ async def setup(payload: dict = Body(...)):  # noqa: B008
     tmp_cfg = {
         "authorization": str(payload.get("authorization") or "").strip()
         or (c.get("authorization") or ""),
-        "mail_cookies": str(payload.get("mail_cookies") or "").strip()
-        or (c.get("mail_cookies") or ""),
+        "mail_cookies": Yun139Client.normalize_mail_cookies(
+            str(payload.get("mail_cookies") or "")) or (c.get("mail_cookies") or ""),
         "username": str(payload.get("username") or "").strip()
         or (c.get("username") or ""),
     }
@@ -237,13 +342,15 @@ async def setup(payload: dict = Body(...)):  # noqa: B008
         items = await client.list_personal("root")
     except Yun139Error as e:
         await client.close()
-        return JSONResponse({"ok": False, "message": str(e)}, status_code=200)
+        logs.add("warn", "账号登录失败", str(e))
+        return JSONResponse({"ok": False, "message": str(e)}, status_code=400)
 
     c["authorization"] = client.authorization
     c["mail_cookies"] = tmp_cfg["mail_cookies"]
     c["username"] = tmp_cfg["username"]
     cfgmod.save(c)
 
+    logs.add("success", "账号登录成功", f"账号 {client.account or '未知'}，根目录 {len(items)} 项")
     old = state.get("client")
     state["client"] = client
     dl().resolver = client.resolve_link
@@ -374,7 +481,9 @@ async def add_share(payload: dict = Body(...)):  # noqa: B008
     try:
         items = await client.list_share(link, password, "root")
     except Yun139Error as e:
+        logs.add("warn", "分享解析失败", f"{link}：{e}")
         raise HTTPException(502, str(e))
+    logs.add("success", "分享解析成功", f"{link}，共 {len(items)} 项")
     recent = cfg().setdefault("recent_shares", [])
     if not any(s.get("link") == link for s in recent):
         recent.insert(0, {"link": link, "password": password, "count": len(items)})
@@ -447,6 +556,7 @@ async def create_tasks(payload: dict = Body(...)):  # noqa: B008
         # 目录不可写等可读错误回 400，别用 500 把栈糊到前端
         raise HTTPException(400, str(e))
     if not views:
+        logs.add("warn", "重复下载已忽略", f"{len(clean)} 个文件已在队列中")
         raise HTTPException(409, "这些文件已经在任务队列里了")
     return {"ok": True, "tasks": views}
 
@@ -471,6 +581,6 @@ async def task_action(tid: str, action: str, purge: bool = False):
 @app.post("/api/tasks/clear-finished")
 async def clear_finished():
     for tid, t in list(dl().tasks.items()):
-        if t["status"] in ("completed", "canceled"):
+        if t["status"] in ("completed", "canceled", "skipped"):
             await dl().delete(tid, purge=False)
     return {"ok": True}

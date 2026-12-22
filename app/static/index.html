@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6bff'/%3E%3Cpath d='M12 6v8m-3.5-3.5L12 14l3.5-3.5M7 18h10' stroke='white' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
 <title>移动云下载器 · 139 Cloud Downloader</title>
-<link rel="stylesheet" href="/static/style.css?v=2.0.1">
+<link rel="stylesheet" href="/static/style.css?v=2.1.0">
 </head>
 <body>
 
@@ -18,7 +18,7 @@
       </svg>
     </div>
     <div class="brand">
-      <h1>139 下载器<span class="ver" id="verBadge">v2.0.1</span></h1>
+      <h1>139 下载器<span class="ver" id="verBadge">v2.1.0</span></h1>
       <div class="sub">China Mobile Cloud · 自托管下载面板</div>
     </div>
     <div class="spacer"></div>
@@ -31,35 +31,13 @@
           <span>设置</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <div class="dropdown" id="settingsMenu">
-          <h3>下载设置</h3>
-          <p>改完即时生效，凭据在账号管理里单独维护。</p>
-          <div class="field">
-            <label>下载保存目录</label>
-            <input type="text" id="cfgDownload" placeholder="/downloads">
-            <div class="hint">容器内路径，需要和 compose 的挂载对应</div>
-          </div>
-          <div class="grid2">
-            <div class="field"><label>同时下载任务</label><input type="number" id="cfgMaxTasks" min="1" max="8"></div>
-            <div class="field"><label>单任务分段线程</label><input type="number" id="cfgThreads" min="1" max="32"></div>
-          </div>
-          <div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-            <input type="checkbox" id="cfgAuto" style="width:auto">
-            <label for="cfgAuto" style="margin:0;font-weight:500">新建任务后自动开始</label>
-          </div>
-          <div class="pw-box">
-            <div class="pw-box-hd"><b>面板访问密码</b><span id="pwSource">当前：—</span></div>
-            <div class="field"><input type="password" id="pwOld" placeholder="当前密码（未设置可留空）" autocomplete="current-password"></div>
-            <div class="field" style="margin-bottom:8px"><input type="password" id="pwNew" placeholder="新密码，至少 8 位" autocomplete="new-password"></div>
-            <button class="ghost sm" type="button" id="pwSave" style="width:100%">修改面板密码</button>
-            <div class="hint">修改后以 /data/panel_auth.json 为准，环境变量只作初始值。忘记密码时删除该文件并重启，会回落到环境变量密码。</div>
-          </div>
-          <div class="foot">
-            <button type="button" id="settingsCancel">关闭</button>
-            <button type="button" class="primary" id="settingsSave">保存设置</button>
-          </div>
-        </div>
       </div>
+      <button class="hd-btn" id="logsBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>
+        </svg>
+        <span>日志</span>
+      </button>
       <button class="hd-btn" id="accountBtn" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5"/>
@@ -76,8 +54,8 @@
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.8 2.5 17.5A1.7 1.7 0 0 0 4 20h16a1.7 1.7 0 0 0 1.5-2.5L13.7 3.8a1.7 1.7 0 0 0-3 0z"/></svg>
     </div>
     <div>
-      <div class="bt">面板尚未设置访问密码</div>
-      <div class="bs">任何能访问该端口的人都能提交下载任务。请配置 PANEL_PASSWORD 或 PANEL_PASSWORD_FILE 后重启容器。</div>
+      <div class="bt">访问令牌验证未启用</div>
+      <div class="bs">任何能访问该端口的人都能提交下载任务。请点「设置 → 访问令牌设置」启用验证。</div>
     </div>
     <div class="spacer"></div>
     <button class="x" type="button" data-dismiss="warnBanner">×</button>
@@ -204,7 +182,7 @@
   </section>
 </main>
 
-<footer>139 下载器 v2.0.1 · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
+<footer>139 下载器 v2.1.0 · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
 
 <div class="modal" id="accountModal">
   <div class="sheet">
@@ -234,7 +212,7 @@
           <div class="space-bar"><i id="acctSpaceBar" style="width:0"></i></div>
         </div>
       </div>
-      <div class="pw-warn" id="pwWarn" hidden>面板未设置访问密码，公网暴露时请先配置 PANEL_PASSWORD。</div>
+      <div class="pw-warn" id="pwWarn" hidden>访问令牌验证未启用，公网暴露时请先在「设置」里启用。</div>
 
       <div class="mode-tabs">
         <button type="button" class="active" data-mode="authorization" id="modeAuthBtn">授权串登录</button>
@@ -258,7 +236,12 @@
 
       <div class="mode-pane" id="paneCookies">
         <div class="field">
-          <label>邮箱 Cookie</label>
+          <label>登录后完整 URL（推荐）</label>
+          <input type="text" id="cfgLoginUrl" placeholder="粘贴 appmail 登录后地址栏的完整 URL">
+          <div class="hint">URL 里的 sid 就是 Os_Sso_Sid，配合 RMKEY 即可登录，不用手抠 Cookie。</div>
+        </div>
+        <div class="field">
+          <label>或粘贴 Cookie</label>
           <textarea id="cfgCookies" placeholder="mail.10086.cn 的完整 Cookie（需含 Os_Sso_Sid 与 RMKEY）"></textarea>
         </div>
         <div class="field">
@@ -276,7 +259,163 @@
   </div>
 </div>
 
+
+<div class="modal" id="settingsModal">
+  <div class="sheet sheet-wide">
+    <div class="sheet-hd">
+      <h2>下载设置</h2>
+      <button class="x" type="button" data-close="settingsModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <p class="state-line">保存后生效；下载位置仅影响新任务。</p>
+      <div class="set-section">
+        <label>下载目录</label>
+        <input type="text" id="cfgDownload" placeholder="/downloads">
+        <div class="hint">容器内路径，需要和 compose 的挂载对应。</div>
+      </div>
+      <div class="set-grid">
+        <div class="field">
+          <label>同名文件处理</label>
+          <select id="cfgConflict">
+            <option value="rename">自动改名（默认）</option>
+            <option value="overwrite">覆盖原文件</option>
+            <option value="skip">保留原文件并停止下载</option>
+          </select>
+          <div class="hint">覆盖会替换同名文件；跳过会在任务里标红。</div>
+        </div>
+        <div class="field">
+          <label>同时下载任务</label>
+          <input type="number" id="cfgMaxTasks" min="1" max="8">
+          <div class="hint">包含排队中的文件，最多 8 个。</div>
+        </div>
+        <div class="field">
+          <label>单任务分段线程</label>
+          <input type="number" id="cfgThreads" min="1" max="32">
+          <div class="hint">单个文件最多使用的连接数。</div>
+        </div>
+        <div class="field">
+          <label>磁盘预留空间（GB）</label>
+          <input type="number" id="cfgReserve" min="0" step="1">
+          <div class="hint">剩余空间低于此值时不再开始新任务。</div>
+        </div>
+        <div class="field">
+          <label>总下载限速（MB/s）</label>
+          <input type="number" id="cfgSpeedLimit" min="0" step="0.1">
+          <div class="hint">所有任务共享；0 表示不限速。</div>
+        </div>
+        <div class="field">
+          <label>网络重试次数</label>
+          <input type="number" id="cfgRetry" min="0" max="20">
+          <div class="hint">仅网络错误重试；0 表示不重试。</div>
+        </div>
+        <div class="field">
+          <label>重试间隔（秒）</label>
+          <input type="number" id="cfgRetryInterval" min="1" max="3600">
+          <div class="hint">重试前会重新获取一次直链。</div>
+        </div>
+        <div class="field">
+          <label>历史任务保留</label>
+          <input type="number" id="cfgMaxHistory" min="0" max="5000">
+          <div class="hint">只清记录不删成品；0 表示不限制。</div>
+        </div>
+        <div class="field check-field">
+          <input type="checkbox" id="cfgNotify">
+          <label for="cfgNotify">浏览器通知</label>
+          <div class="hint">下载完成或失败时发系统通知，需要授权。</div>
+        </div>
+        <div class="field check-field">
+          <input type="checkbox" id="cfgAuto">
+          <label for="cfgAuto">新建任务后自动开始</label>
+        </div>
+      </div>
+      <div class="set-links">
+        <button class="ghost sm" type="button" id="openTokenBtn">访问令牌设置</button>
+        <button class="ghost sm" type="button" id="openLogsBtn">日志与诊断</button>
+      </div>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" data-close="settingsModal">取消</button>
+      <button class="primary" type="button" id="settingsSave">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="tokenModal">
+  <div class="sheet">
+    <div class="sheet-hd">
+      <h2>访问令牌设置</h2>
+      <button class="x" type="button" data-close="tokenModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <p class="state-line">访问令牌设置文件：<code id="tokenPath">/data/access_token_settings.json</code></p>
+      <p class="state-line">关闭验证时需输入当前令牌；重新启用无需验证。</p>
+      <div class="token-card">
+        <div class="check-field">
+          <input type="checkbox" id="tokenEnabled">
+          <label for="tokenEnabled">启用访问令牌验证</label>
+        </div>
+        <div class="hint" id="tokenStateHint">关闭后，页面访问者均可操作下载器。仅限可信局域网使用。</div>
+        <div class="field" id="tokenCurrentField">
+          <label>当前令牌</label>
+          <input type="password" id="tokenCurrent" autocomplete="current-password" placeholder="修改或关闭验证时必填">
+        </div>
+        <div class="field" id="tokenField">
+          <label id="tokenLabel">新访问令牌</label>
+          <input type="password" id="tokenValue" autocomplete="new-password" placeholder="留空表示沿用当前令牌">
+          <div class="hint" id="tokenHint">启用后浏览器会保存令牌，之后每次请求自动携带。</div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" data-close="tokenModal">取消</button>
+      <button class="primary" type="button" id="tokenSave">更新访问令牌设置</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="logsModal">
+  <div class="sheet sheet-wide">
+    <div class="sheet-hd">
+      <h2>日志与诊断</h2>
+      <button class="x" type="button" data-close="logsModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <div class="diag-grid">
+        <div class="diag-cell"><span>运行环境</span><b id="diagEnv">—</b></div>
+        <div class="diag-cell"><span>版本</span><b id="diagVer">—</b></div>
+        <div class="diag-cell"><span>目标硬盘占用</span><b id="diagDisk">—</b></div>
+        <div class="diag-cell"><span>账号状态</span><b id="diagAuth">—</b></div>
+      </div>
+      <div class="log-toolbar">
+        <div><h3>最近日志</h3><span id="logCount">0 / 500 条 · 自动刷新</span></div>
+        <div class="spacer"></div>
+        <button class="icon" type="button" id="clearLogs" title="清空日志">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#e5484d" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>
+        </button>
+        <button class="icon" type="button" id="refreshLogs" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
+      <div class="log-filter">
+        <input type="text" id="logSearch" placeholder="搜索日志内容、文件名或错误信息">
+        <select id="logLevel">
+          <option value="">全部级别</option>
+          <option value="success">成功</option>
+          <option value="warn">警告</option>
+          <option value="error">错误</option>
+          <option value="info">信息</option>
+        </select>
+      </div>
+      <div id="logList"><div class="empty">正在读取日志…</div></div>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" id="downloadDiag">下载诊断包</button>
+      <button class="primary" type="button" data-close="logsModal">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
-<script src="/static/app.js?v=2.0.1"></script>
+<script src="/static/app.js?v=2.1.0"></script>
 </body>
 </html>

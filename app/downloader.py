@@ -21,11 +21,13 @@ from pathlib import Path
 import aiofiles
 import httpx
 
+from . import logs
 from .yun139 import Yun139Error
 
 READ_SIZE = 256 * 1024
 MIN_PIECE = 4 * 1024 * 1024
 MAX_PIECE = 64 * 1024 * 1024
+GB = 1024 * 1024 * 1024
 
 
 def safe_name(name: str) -> str:
@@ -61,6 +63,8 @@ class Downloader:
                                      follow_redirects=True, limits=httpx.Limits(
                                          max_connections=64, max_keepalive_connections=32))
         self._save_lock = asyncio.Lock()
+        self._rate_lock = asyncio.Lock()
+        self._rate_next = 0.0
         self._closing = False
         self._load()
 
@@ -84,6 +88,7 @@ class Downloader:
             item.pop("cancel_requested", None)
             item.pop("pause_requested", None)
             self.tasks[item["id"]] = item
+        self._prune_history()
 
     async def _save(self):
         async with self._save_lock:
@@ -150,7 +155,7 @@ class Downloader:
                    for v in self.tasks.values()):
                 continue
             name = safe_name(item.get("name") or fid)
-            dest = self._unique_dest(target / name)
+            dest, skip_reason = self._pick_dest(target, name)
             t = {
                 "id": uuid.uuid4().hex[:12],
                 "name": name,
@@ -159,8 +164,9 @@ class Downloader:
                 "dest": str(dest),
                 "loaded": 0,
                 "speed": 0,
-                "status": "queued" if self.cfg.get("auto_start", True) else "paused",
-                "error": "",
+                "status": ("skipped" if skip_reason else
+                             ("queued" if self.cfg.get("auto_start", True) else "paused")),
+                "error": skip_reason,
                 "threads": int(self.cfg.get("threads") or 8),
                 "created": time.time(),
                 "updated": time.time(),
@@ -169,9 +175,45 @@ class Downloader:
             }
             self.tasks[t["id"]] = t
             added.append(t)
+        self._prune_history()
+        for t in added:
+            if t["status"] == "skipped":
+                logs.add("warn", "下载已跳过", f"{t['name']}：{t['error']}")
+            else:
+                logs.add("info", "已加入下载任务", f"{t['name']} → {t['dest']}")
         await self._save()
         self.pump()
         return [self.view(t) for t in added]
+
+    def _prune_history(self):
+        limit = int(self.cfg.get("max_history") or 0)
+        if limit <= 0:
+            return
+        terminal = [t for t in self.tasks.values()
+                    if t.get("status") in ("completed", "failed", "canceled", "skipped")]
+        if len(terminal) <= limit:
+            return
+        terminal.sort(key=lambda x: x.get("created") or 0)
+        excess = terminal[:len(terminal) - limit]
+        for t in excess:
+            self.tasks.pop(t["id"], None)
+        if excess:
+            logs.add("info", "已清理历史任务", f"超出保留上限 {limit} 条，移除 {len(excess)} 条记录（不删成品）")
+
+    def _pick_dest(self, target: Path, name: str) -> tuple[Path, str]:
+        """按 name_conflict 返回目标路径；第二个值是跳过原因（空串表示正常）。"""
+        dest = target / name
+        mode = self.cfg.get("name_conflict") or "rename"
+        used = {t["dest"] for t in self.tasks.values()}
+        occupied = (str(dest) in used or dest.exists()
+                    or Path(str(dest) + ".parts").exists())
+        if mode == "overwrite":
+            if str(dest) in used or Path(str(dest) + ".parts").exists():
+                return dest, "同一目标正被其他任务或残留分段占用，已跳过"
+            return dest, ""
+        if mode == "skip" and occupied:
+            return dest, "目标文件已存在，按「跳过」设置不下载"
+        return self._unique_dest(dest), ""
 
     def _unique_dest(self, dest: Path, exclude_id: str | None = None) -> Path:
         used = {t["dest"] for tid, t in self.tasks.items() if tid != exclude_id}
@@ -200,6 +242,7 @@ class Downloader:
         elif t["status"] == "queued":
             t["status"] = "paused"
         await self._save()
+        logs.add("info", "任务已暂停", t["name"])
         return self.view(t)
 
     async def resume(self, tid: str) -> dict:
@@ -212,6 +255,7 @@ class Downloader:
             t["status"] = "queued"
             t["error"] = ""
         await self._save()
+        logs.add("info", "任务继续", t["name"])
         self.pump()
         return self.view(t)
 
@@ -224,6 +268,7 @@ class Downloader:
             self._cleanup_files(t)
             t["status"] = "canceled"
         await self._save()
+        logs.add("warn", "任务已取消", t["name"])
         return self.view(t)
 
     async def delete(self, tid: str, purge: bool = False) -> None:
@@ -298,6 +343,7 @@ class Downloader:
         t = self.tasks[tid]
         t["status"] = "running"
         t["updated"] = time.time()
+        logs.add("info", "开始下载", f"{t['name']} → {t['dest']}，{t.get('threads')} 线程")
         await self._save()
         try:
             await self._download(t)
@@ -323,6 +369,10 @@ class Downloader:
         finally:
             t["updated"] = time.time()
             t.pop("pause_requested", None)
+            if t["status"] == "completed":
+                logs.add("success", "下载完成", f"{t['name']}，{t['size'] / GB:.2f}GB → {t['dest']}")
+            elif t["status"] == "failed":
+                logs.add("error", "下载失败", f"{t['name']}：{t.get('error') or '未知错误'}")
             await self._save()
 
     async def _download(self, t: dict):
@@ -339,23 +389,29 @@ class Downloader:
             t["size"] = int(info["size"])
         t["name"] = t["name"] or safe_name(t["file_id"])
         if t.get("size"):
+            reserve = max(0, int(self.cfg.get("reserve_gb") or 0)) * GB
             free = self.disk_free(str(Path(t["dest"]).parent))
-            if free and free < int(t["size"]) + 100 * 1024 * 1024:
-                raise Yun139Error(f"磁盘空间不足：需要 {t['size'] / 1048576:.0f}MB，"
-                                  f"剩余 {free / 1048576:.0f}MB")
+            if free and free < int(t["size"]) + reserve:
+                raise Yun139Error(
+                    f"磁盘空间不足：文件 {t['size'] / GB:.2f}GB + 预留 {reserve / GB:g}GB，"
+                    f"剩余 {free / GB:.2f}GB")
 
-        for attempt in range(3):
+        attempts = 1 + max(0, int(self.cfg.get("retry_count") or 0))
+        interval = max(1, int(self.cfg.get("retry_interval") or 30))
+        for attempt in range(attempts):
             try:
                 await self._attempt(t, part, parts_meta)
                 return
-            except (httpx.HTTPError, Yun139Error):
-                if attempt >= 2:
+            except (httpx.HTTPError, Yun139Error) as e:
+                if attempt >= attempts - 1:
                     raise
+                logs.add("warn", "下载中断，准备重试",
+                         f"{t['name']} 第 {attempt + 1}/{attempts} 次失败：{e}；{interval}s 后重试")
                 # 直链有时效，重新取一次再续
                 info = await self.resolver(t["file_id"])
                 if info.get("url"):
                     t["raw_url"] = info["url"]
-                await asyncio.sleep(2)
+                await asyncio.sleep(interval)
 
     async def _attempt(self, t: dict, part: Path, parts_meta: Path):
         url = t["raw_url"]
@@ -503,6 +559,7 @@ class Downloader:
                     await fh.write(chunk)
                     piece["done"] += len(chunk)
                     t["loaded"] += len(chunk)
+                    await self._throttle(len(chunk), t)
                     remaining -= len(chunk)
                     if remaining <= 0:
                         break
@@ -530,6 +587,7 @@ class Downloader:
                         raise TaskCanceled()
                     await fh.write(chunk)
                     t["loaded"] += len(chunk)
+                    await self._throttle(len(chunk), t)
                     now = time.time()
                     if now - last > 1:
                         t["speed"] = (t["loaded"] - last_bytes) / (now - last)
@@ -540,6 +598,18 @@ class Downloader:
                 await fh.close()
         if size and t["loaded"] != size:
             raise Yun139Error(f"文件不完整：{t['loaded']}/{size}")
+
+    async def _throttle(self, n: int, t: dict):
+        rate = float(self.cfg.get("speed_limit_mbps") or 0) * 1024 * 1024
+        if rate <= 0 or n <= 0:
+            return
+        async with self._rate_lock:
+            now = asyncio.get_running_loop().time()
+            start = max(now, self._rate_next)
+            self._rate_next = start + n / rate
+            delay = self._rate_next - now
+        if delay > 0:
+            await asyncio.sleep(delay)
 
     async def _progress_loop(self, t: dict, pieces: list[dict], meta_path: Path):
         last_loaded = t.get("loaded", 0)
@@ -570,7 +640,7 @@ class Downloader:
         if size and part.stat().st_size != size:
             raise Yun139Error(f"文件大小不符：{part.stat().st_size}/{size}")
         dest = Path(t["dest"])
-        if dest.exists():
+        if dest.exists() and (self.cfg.get("name_conflict") or "rename") != "overwrite":
             dest = self._unique_dest(dest, exclude_id=t["id"])
             t["dest"] = str(dest)
         os.replace(part, dest)

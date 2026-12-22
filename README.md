@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v2.0.1` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v2.1.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -33,9 +33,13 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 |---|---|
 | ![网速详情](docs/screenshots/speed.png) | ![账号管理](docs/screenshots/account.png) |
 
-| 设置与面板密码 | 分享链接 |
+| 下载设置 | 访问令牌 |
 |---|---|
-| ![设置](docs/screenshots/settings.png) | ![分享](docs/screenshots/share.png) |
+| ![设置](docs/screenshots/settings.png) | ![访问令牌](docs/screenshots/token.png) |
+
+| 日志与诊断 | 分享链接 |
+|---|---|
+| ![日志](docs/screenshots/logs.png) | ![分享](docs/screenshots/share.png) |
 
 移动端：
 
@@ -50,6 +54,10 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 | 授权串登录 + 自动续期（15 天阈值） | ✅ |
 | 邮箱 Cookie + 手机号快速登录（SSO 两层 AES） | ✅ |
 | 多线程分段、断点续传、暂停/继续、队列并发 | ✅ |
+| 同名文件处理、磁盘预留、全局限速、重试策略 | ✅ |
+| 访问令牌验证（可启停、界面修改） | ✅ |
+| 日志搜索 / 诊断包下载 | ✅ |
+| 授权串与 Cookie 加密落盘 | ✅ |
 | 家庭云、共享群 | ⛔ 暂未接（接口不同，下一轮可加） |
 | 账号密码 + 短信验证码登录 | ⛔ 暂未做（要处理邮箱登录表单、RSA、风控短信，建议先用上面两种方式） |
 | 上传 / 转存 / 在线播放 | ⛔ 不做，这是下载器 |
@@ -60,7 +68,7 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 直接可用两套样板：[`docker-compose.deploy.yml`](docker-compose.deploy.yml) + [`.env.example`](.env.example)。
 
 要点：容器建议以 `user: "1000:1001"` 或 `PUID/PGID` 运行，下载目录要对该 UID 可写。
-v2.0.1 起面板按「网盘文件 / 下载任务 / 网速详情 / 分享链接」四个视图组织，账号管理里带授权状态与下载盘容量卡片；后端接口不变。
+v2.1.0 起面板按「网盘文件 / 下载任务 / 网速详情 / 分享链接」四个视图组织，设置里可改下载策略与访问令牌，顶栏「日志」可查运行事件与导出诊断包。
 
 v1.0.3 起启动会做自检：数据目录不可写直接打印中文诊断并以退出码 2 退出；下载目录不可写则继续启动，
 在面板里换目录即可，同时 `/healthz` 会带上逐项检查结果。
@@ -82,7 +90,7 @@ docker compose up -d --build
 docker build -t yun139-downloader .
 docker run -d --name yun139-downloader --restart unless-stopped \
   -p 8500:8500 \
-  -e PANEL_PASSWORD=你的面板密码 \
+  -e PANEL_PASSWORD=你的访问令牌 \
   -e PUID=1000 -e PGID=1001 \
   -v /vol1/1000/docker/puller-data:/data \
   -v /vol1/1000/下载:/downloads \
@@ -98,15 +106,19 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 1. 浏览器打开 `https://yun.139.com` 并登录；
 2. F12 → 网络 → 刷新 → 找任意一个 `file/list` 请求；
 3. 请求头 `Authorization` 形如 `Basic cGM6MTM4...`，复制 **Basic 后面那段 base64**；
-4. 面板「设置 → 授权串」粘贴 → 登录并保存。
+4. 面板「账号管理 → 授权串登录」粘贴 → 登录并保存。
 
 授权串里自带账号与过期时间，过期前程序会自动调 `authTokenRefresh` 续期，续期结果写回 `/data/config.json`。
 
-### B. 邮箱 Cookie + 手机号
+### B. 邮箱登录 URL / Cookie + 手机号
 
-1. 浏览器打开 `https://mail.10086.cn` 登录；
-2. F12 → 网络 → 找一个请求，复制完整 `Cookie`（必须含 `Os_Sso_Sid` 与 `RMKEY`）；
-3. 面板填 Cookie + 手机号 → 登录并保存。
+1. 浏览器打开 `https://mail.10086.cn` 登录，最终会跳到 `appmail.mail.10086.cn`；
+2. **推荐**：直接复制地址栏完整 URL，面板「登录后完整 URL」粘贴。URL 里的 `sid` 就是 `Os_Sso_Sid`，配合 `RMKEY` 即可；
+3. 也可以 F12 复制完整 `Cookie`（需含 `Os_Sso_Sid` 与 `RMKEY`），或只粘 `sid=…; RMKEY=…`；
+4. 面板填手机号 → 登录并保存。
+
+> `Os_Sso_Sid` 是 `mail.10086.cn` 的 host-only Cookie，在 `appmail` 域下看不到；
+> 从登录跳转 URL 的 `sid` 还原是最省事的方式。后端也会自动归一化这三种输入。
 
 程序会用这两个 Cookie 换 artifact，再走 139 的单点登录（两层 AES）拿授权串，之后同 A 一样自动续期。
 
@@ -118,15 +130,19 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 - **分享链接**：粘贴 `https://yun.139.com/w/#/share/xxxx`（+ 提取码）→ 自动列目录 → 点文件下载；最近的分享会留在列表里。
 - **下载任务**：卡片显示进度、速度、剩余时间；按状态给暂停 / 继续 / 重试 / 取消 / 删除记录。面板重启后 `.part` 与分段进度都在，继续即可续传。
 - **删除记录不删文件**：点「删除记录」只清任务和 `.parts` 临时分段，已下载的成品保留；要连文件一起删，调接口时带 `?purge=true`。
+- **下载设置**：同名文件可改名 / 覆盖 / 跳过；可设磁盘预留、全局 MB/s 限速、重试次数与间隔、浏览器通知；历史任务超过上限会自动清记录，不删成品。
+- **日志与诊断**：顶栏「日志」查看运行事件，支持搜索、级别筛选和诊断包下载；诊断包会脱敏授权串与 Cookie。
 
 ## 安全建议
 
-- 只要面板不是只给自己用，**一定设面板密码**：没密码时同网段任何人都能浏览、建下载任务。
-- 密码可以先用 `PANEL_PASSWORD` / `PANEL_PASSWORD_FILE` 做初始值，再在面板「设置 → 面板访问密码」里改。改过之后以 `/data/panel_auth.json` 为准（PBKDF2 派生值，权限 600，不存明文），环境变量只作兜底。
-- **忘记密码**：删除 `/data/panel_auth.json` 并重启，会回落到环境变量密码；两者都没有时面板重新变成开放状态。
+- **一定启用访问令牌**：未启用时同网段任何人都能浏览、建下载任务。入口是「设置 → 访问令牌设置」。
+- 令牌可以先用 `PANEL_PASSWORD` / `PANEL_PASSWORD_FILE` 做初始值，再在面板里改。启停状态与派生值存 `/data/access_token_settings.json`（600，不存明文），环境变量只作兜底。
+- **停用验证需要当前令牌**；停用后重新启用可以沿用已有令牌。忘记令牌时删除 `/data/access_token_settings.json` 并重启，会回落到环境变量。
+- 授权串与 `mail_cookies` 在 `config.json` 里是 AES-256-GCM 密文，密钥单独存 `/data/.config_key`（600）。只拷走 `config.json` 拿不到凭据；但能同时读到密钥文件的 root 仍可解密，这是自托管的能力边界。
+- 备份 `/data` 时请把 `config.json` 与 `.config_key` 一起备份，否则恢复后需要重新登录。
 - 分享记录接口不再回传提取码，只返回 `has_password`，打开时由服务端取。
 - 响应头带 CSP（`default-src 'self'`、`frame-ancestors 'none'`），面板只允许加载本站资源。
-- `/data/config.json` 存授权串和邮箱 Cookie，程序会写成 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
+- `/data/config.json` 与 `/data/.config_key` 都是 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
 - 建议只监听内网 / 通过反代加 HTTPS，不要把 8500 直接映射到公网。
 
 ## 参数
@@ -138,8 +154,8 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 | `DOWNLOAD_ROOT` | `/downloads` | 落盘目录 |
 | `MAX_TASKS` | 2 | 同时下载任务数 |
 | `THREADS` | 8 | 单任务分段线程（建议 4–8） |
-| `PANEL_PASSWORD` | 空 | 面板密码的初始值；为空时启动日志告警、面板顶部提示。面板里改过后以 `/data/panel_auth.json` 为准 |
-| `PANEL_PASSWORD_FILE` | 空 | 从文件读密码（compose secrets / docker secret），优先于明文变量 |
+| `PANEL_PASSWORD` | 空 | 访问令牌初始值；为空时启动日志告警、面板顶部提示。面板里改过后以 `/data/access_token_settings.json` 为准 |
+| `PANEL_PASSWORD_FILE` | 空 | 从文件读令牌（compose secrets / docker secret），优先于明文变量 |
 | `PUID` / `PGID` | 空 | 以 root 启动时降权到该 UID:GID；已在 compose 写了 `user:` 时忽略 |
 | `PORT` | 8500 | 容器内监听端口 |
 | `FORWARDED_ALLOW_IPS` | 127.0.0.1 | 信任的代理 IP（反代后日志记真实来源），反代同机可设 `*` |
@@ -153,6 +169,8 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 - 直链有时效，每次开跑和失败重试都会重新取链；单条流不支持 Range 时无法断点续传，只能重下。
 - 目录一次最多翻 200 页（约 2 万项），防止异常目录把接口拖死。
 - 同一文件在队列里只允许一个任务，避免两个任务抢同一个 `.parts`。
+- 历史任务默认保留 200 条，超出按创建时间清理记录（不删成品），可在设置里改；0 表示不限制。
+- 总限速按 256KB 分块在全任务之间共享；设置过低会拉长暂停响应时间。
 
 ## 已验证内容（本地假服务，未碰真实账号）
 
@@ -167,7 +185,8 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 `tests/preflight_smoke.py` 覆盖启动自检：正常目录、路径被文件占用、源码缺失、修复建议文案；
 容器层面实测过三种场景（正常启动 / 数据目录不可写 / 下载目录不可写）与 SIGTERM 优雅关闭。
 
-`tests/api_smoke.py` 覆盖面板 API：登录、浏览、建任务、完成落盘、分享解析、状态、首页。
+`tests/api_smoke.py` 覆盖面板 API：登录、浏览、建任务、完成落盘、分享解析、状态、首页、配置字段、同名跳过、日志、诊断包、密文落盘、登录 400。
+`tests/panel_auth_smoke.py` 覆盖访问令牌：401、停用/重启用、改令牌、文件 600、新进程仍生效。
 
 真实 139 的返回体、签名是否放行、Cookie 换取流程，只能你用自己的账号实测；接口来自网页端，**139 改版后有失效风险**。
 
@@ -179,13 +198,17 @@ yun139-downloader/
 │   ├── yun139.py        # 139 直连驱动：登录、续期、路由、列表、直链、分享 AES
 │   ├── downloader.py    # 分段并发下载、断点续传、队列
 │   ├── main.py          # FastAPI：配置、浏览、任务、分享
-│   ├── config.py        # /data/config.json
+│   ├── config.py        # /data/config.json（敏感字段加密）
+│   ├── auth.py          # 访问令牌启停/校验/派生值存储
+│   ├── secretbox.py      # AES-256-GCM 配置字段加解密
+│   ├── logs.py          # 500 条环形运行日志
 │   ├── preflight.py     # 启动自检：目录权限、源码可读、磁盘余量
 │   └── static/          # 单页面板
 ├── docker-entrypoint.py # PUID/PGID 降权、端口与反代真实 IP
 ├── tests/
 │   ├── e2e_local.py     # 假 139 + Range 文件服务
 │   ├── api_smoke.py     # 面板 API
+│   ├── panel_auth_smoke.py # 访问令牌
 │   └── preflight_smoke.py  # 启动自检
 ├── Dockerfile
 ├── docker-compose.yml
@@ -208,6 +231,7 @@ pip install -r requirements.txt
 python tests/preflight_smoke.py
 python tests/e2e_local.py
 python tests/api_smoke.py
+python tests/panel_auth_smoke.py
 uvicorn app.main:app --reload --port 8500
 ```
 

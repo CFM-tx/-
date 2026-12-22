@@ -5,7 +5,7 @@ const S = {
   cfg: {}, cur: 'root', items: [], tasks: [], tab: 'browse',
   stack: [{id: 'root', name: '我的云盘'}],
   filter: '', history: [], peak: 0, account: null, mode: 'authorization',
-  lastAccount: null,
+  lastAccount: null, version: null, lastStatus: {}, logTimer: null, logDebounce: null,
 };
 
 function panelKey() { return localStorage.getItem('panelKey') || ''; }
@@ -14,7 +14,7 @@ let authGate = null;
 function askPanelKey() {
   if (authGate) return authGate;
   authGate = new Promise(resolve => {
-    const k = prompt('面板密码（部署时设置的 PANEL_PASSWORD）');
+    const k = prompt('访问令牌（设置里的访问令牌验证）');
     if (k) localStorage.setItem('panelKey', k);
     resolve(k || '');
   }).finally(() => { authGate = null; });
@@ -112,6 +112,13 @@ async function loadConfig() {
   $('cfgDownload').value = S.cfg.download_root || '';
   $('cfgMaxTasks').value = S.cfg.max_tasks || 2;
   $('cfgThreads').value = S.cfg.threads || 8;
+  $('cfgConflict').value = S.cfg.name_conflict || 'rename';
+  $('cfgReserve').value = S.cfg.reserve_gb ?? 1;
+  $('cfgSpeedLimit').value = S.cfg.speed_limit_mbps ?? 0;
+  $('cfgRetry').value = S.cfg.retry_count ?? 3;
+  $('cfgRetryInterval').value = S.cfg.retry_interval ?? 30;
+  $('cfgMaxHistory').value = S.cfg.max_history ?? 200;
+  $('cfgNotify').checked = !!S.cfg.notify_browser;
   $('cfgAuto').checked = S.cfg.auto_start !== false;
   $('cfgAuth').placeholder = S.cfg.authorization_set
     ? '已保存授权串，留空表示不修改' : '粘贴 Basic 后面那段 base64';
@@ -121,48 +128,88 @@ async function loadConfig() {
   if (S.cfg.authorization_set) selectMode('authorization');
   else if (S.cfg.mail_cookies_set) selectMode('cookies');
   const warn = $('warnBanner');
-  if (warn && S.cfg.panel_password_set === false && !sessionStorage.getItem('warnDismissed')) warn.hidden = false;
+  if (warn && S.cfg.access_token_enabled === false && !sessionStorage.getItem('warnDismissed')) warn.hidden = false;
   $('destPath').textContent = S.cfg.download_root || '/downloads';
-  const srcMap = {env: '当前：环境变量', file: '当前：面板修改（/data）', none: '当前：未设置'};
-  $('pwSource').textContent = srcMap[S.cfg.panel_password_source] || '当前：未设置';
+  $('tokenPath').textContent = S.cfg.access_token_path || '/data/access_token_settings.json';
 }
 
 async function loadVersion() {
   try {
     const v = await api('/version');
+    S.version = v;
     $('verBadge').textContent = 'v' + v.version;
     $('verBadge').title = 'Python ' + v.python;
   } catch (e) { /* 旧后端没有 /api/version 时忽略 */ }
 }
 
-function openSettings() { $('settingsMenu').classList.add('show'); loadConfig().catch(e => toast(e.message, true)); }
-function closeSettings() { $('settingsMenu').classList.remove('show'); }
-
-async function changePanelPassword() {
-  const oldPw = $('pwOld').value;
-  const newPw = $('pwNew').value.trim();
-  if (newPw.length < 8) { toast('新密码至少 8 位', true); return; }
-  try {
-    await api('/panel-password', {method: 'POST', body: JSON.stringify({old_password: oldPw, new_password: newPw})});
-    localStorage.setItem('panelKey', newPw);
-    $('pwOld').value = '';
-    $('pwNew').value = '';
-    toast('面板密码已修改');
-    await loadConfig();
-  } catch (e) { toast(e.message, true); }
-}
+function openSettings() { $('settingsModal').classList.add('show'); loadConfig().catch(e => toast(e.message, true)); }
+function closeSettings() { $('settingsModal').classList.remove('show'); }
 
 async function saveSettings() {
   const payload = {
     download_root: $('cfgDownload').value.trim() || '/downloads',
     max_tasks: Number($('cfgMaxTasks').value || 2),
     threads: Number($('cfgThreads').value || 8),
+    name_conflict: $('cfgConflict').value,
+    reserve_gb: Number($('cfgReserve').value || 0),
+    speed_limit_mbps: Number($('cfgSpeedLimit').value || 0),
+    retry_count: Number($('cfgRetry').value || 0),
+    retry_interval: Number($('cfgRetryInterval').value || 30),
+    max_history: Number($('cfgMaxHistory').value || 0),
+    notify_browser: $('cfgNotify').checked,
     auto_start: $('cfgAuto').checked,
   };
+  if (payload.notify_browser && 'Notification' in window && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch (e) { /* 忽略 */ }
+  }
   try {
     await api('/config', {method: 'POST', body: JSON.stringify(payload)});
     toast('下载设置已保存');
     closeSettings();
+    await loadConfig();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- 访问令牌 ----------------
+function syncTokenUI() {
+  const on = $('tokenEnabled').checked;
+  const was = !!S.cfg.access_token_enabled;
+  $('tokenCurrentField').hidden = !was;
+  $('tokenLabel').textContent = on ? '新访问令牌（可选）' : '访问令牌（停用后保留）';
+  $('tokenValue').placeholder = on ? '留空表示沿用当前令牌' : '至少 8 位';
+  $('tokenStateHint').textContent = on
+    ? '验证已启用。修改令牌或关闭验证时需要填写当前令牌。'
+    : '关闭后，页面访问者均可操作下载器。仅限可信局域网使用；重新启用会沿用已有令牌。';
+  $('tokenHint').textContent = on
+    ? '只有填写新令牌并验证当前令牌后才会替换。'
+    : '启用后浏览器会保存令牌，之后每次请求自动携带。';
+}
+
+async function openToken() {
+  closeSettings();
+  $('tokenModal').classList.add('show');
+  try { await loadConfig(); } catch (e) { toast(e.message, true); }
+  $('tokenEnabled').checked = !!S.cfg.access_token_enabled;
+  syncTokenUI();
+  $('tokenCurrent').value = '';
+  $('tokenValue').value = '';
+}
+function closeToken() { $('tokenModal').classList.remove('show'); }
+
+async function saveToken() {
+  const enabled = $('tokenEnabled').checked;
+  const current = $('tokenCurrent').value;
+  const token = $('tokenValue').value.trim();
+  if (enabled && !token && !S.cfg.access_token_enabled) { toast('启用验证需要设置访问令牌', true); return; }
+  if (token && token.length < 8) { toast('访问令牌至少 8 位', true); return; }
+  try {
+    const r = await api('/access-token', {method: 'POST', body: JSON.stringify({
+      enabled, token, current_token: current,
+    })});
+    if (enabled && token) localStorage.setItem('panelKey', token);
+    if (!enabled) toast('访问令牌验证已关闭');
+    else toast('访问令牌设置已更新');
+    closeToken();
     await loadConfig();
   } catch (e) { toast(e.message, true); }
 }
@@ -208,7 +255,7 @@ function renderAccount(err) {
     $('acctSpaceText').textContent = '—';
     $('acctSpaceBar').style.width = '0';
   }
-  $('pwWarn').hidden = S.cfg.panel_password_set !== false;
+  $('pwWarn').hidden = S.cfg.access_token_enabled !== false;
 }
 
 function openAccount() {
@@ -222,7 +269,7 @@ async function loginAndSave() {
   const payload = {
     mode: S.mode,
     authorization: $('cfgAuth').value.trim(),
-    mail_cookies: $('cfgCookies').value.trim(),
+    mail_cookies: $('cfgLoginUrl').value.trim() || $('cfgCookies').value.trim(),
     username: $('cfgUser').value.trim(),
   };
   const st = $('loginState');
@@ -238,6 +285,7 @@ async function loginAndSave() {
     toast('登录成功，读到 ' + r.root_items + ' 个根目录项目');
     $('cfgAuth').value = '';
     $('cfgCookies').value = '';
+    $('cfgLoginUrl').value = '';
     closeAccount();
     await loadConfig();
     await refreshStatus();
@@ -355,6 +403,7 @@ async function loadTasks() {
   let rows;
   try { rows = await api('/tasks'); } catch (e) { return; }
   S.tasks = rows || [];
+  notifyTransitions(S.tasks);
   renderTasks();
   if (S.tab === 'speed') { updateSpeed(); }
   if (S.tab === 'tasks') { updateTaskSpeed(); }
@@ -378,7 +427,7 @@ function renderTasks() {
   body.innerHTML = S.tasks.map(t => {
     const pct = t.status === 'completed' ? 100 : Math.max(0, Math.min(100, t.percent || 0));
     const barCls = t.status === 'completed' ? 'done'
-      : (t.status === 'failed' ? 'fail' : (t.status === 'paused' ? 'pause' : ''));
+      : (['failed', 'skipped'].includes(t.status) ? 'fail' : (t.status === 'paused' ? 'pause' : ''));
     const eta = t.status === 'running' && t.eta ? '剩 ' + fmtEta(t.eta) : '';
     const acts = taskActions(t);
     const err = t.error ? `<span class="sp">·</span><span class="err">${esc(t.error)}</span>` : '';
@@ -406,7 +455,8 @@ function renderTasks() {
 
 function stLabel(s) {
   return {queued: '排队中', running: '下载中', pausing: '暂停中', paused: '已暂停',
-    completed: '已完成', failed: '失败', canceled: '已取消'}[s] || s;
+    completed: '已完成', failed: '失败', canceled: '已取消',
+    skipped: '已跳过'}[s] || s;
 }
 
 function taskActions(t) {
@@ -421,7 +471,7 @@ function taskActions(t) {
   if (['running', 'queued', 'paused', 'pausing', 'failed'].includes(t.status)) {
     out += `<button class="sm danger" data-act="cancel" data-id="${id}">取消</button>`;
   }
-  if (['completed', 'canceled'].includes(t.status)) {
+  if (['completed', 'canceled', 'skipped'].includes(t.status)) {
     out += `<button class="sm danger" data-act="delete" data-id="${id}">删除记录</button>`;
   }
   return out;
@@ -435,7 +485,7 @@ async function taskOp(id, action) {
 }
 
 async function clearFinished() {
-  if (!S.tasks.some(t => ['completed', 'canceled'].includes(t.status))) return;
+  if (!S.tasks.some(t => ['completed', 'canceled', 'skipped'].includes(t.status))) return;
   try { await api('/tasks/clear-finished', {method: 'POST'}); await loadTasks(); }
   catch (e) { toast(e.message, true); }
 }
@@ -530,6 +580,114 @@ function drawChart() {
   ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fillStyle = '#2f6bff'; ctx.fill();
 }
 
+function notifyTransitions(rows) {
+  if (!S.cfg.notify_browser || !('Notification' in window) || Notification.permission !== 'granted') {
+    S.lastStatus = Object.fromEntries(rows.map(t => [t.id, t.status]));
+    return;
+  }
+  for (const t of rows) {
+    const old = S.lastStatus[t.id];
+    if (old && old !== t.status && ['completed', 'failed'].includes(t.status)) {
+      try {
+        new Notification(t.status === 'completed' ? '下载完成' : '下载失败', {
+          body: t.name + (t.error ? '：' + t.error : ''),
+          tag: 'yun139-' + t.id,
+        });
+      } catch (e) { /* 通知失败不影响主流程 */ }
+    }
+  }
+  S.lastStatus = Object.fromEntries(rows.map(t => [t.id, t.status]));
+}
+
+// ---------------- 日志与诊断 ----------------
+async function openLogs() {
+  closeSettings();
+  $('logsModal').classList.add('show');
+  await Promise.all([refreshDiag().catch(() => {}), loadLogs()]);
+  clearInterval(S.logTimer);
+  S.logTimer = setInterval(() => {
+    if (!$('logsModal').classList.contains('show') || document.hidden) return;
+    loadLogs();
+        }, 3000);
+}
+function closeLogs() {
+  $('logsModal').classList.remove('show');
+  clearInterval(S.logTimer);
+  S.logTimer = null;
+}
+
+async function refreshDiag() {
+  const v = S.version || {};
+  $('diagEnv').textContent = (v.platform || 'linux') + (v.uid ? ' · ' + v.uid : '');
+  $('diagVer').textContent = 'v' + (v.version || '—') + (v.python ? ' · Python ' + v.python : '');
+  try {
+    const st = await api('/status');
+    if (st.disk) {
+      const used = Math.max(0, st.disk.total - st.disk.free);
+      $('diagDisk').textContent = fmtSize(used) + ' / ' + fmtSize(st.disk.total);
+    } else {
+      $('diagDisk').textContent = '—';
+    }
+    $('diagAuth').textContent = st.ready ? '正常（已登录）'
+      : (S.cfg.authorization_set ? '凭据已保存，验证失败' : '未登录');
+  } catch (e) {
+    $('diagDisk').textContent = '—';
+    $('diagAuth').textContent = '异常：' + e.message;
+  }
+}
+
+async function loadLogs() {
+  const box = $('logList');
+  const q = $('logSearch').value.trim();
+  const level = $('logLevel').value;
+  try {
+    const r = await api('/logs?limit=500&q=' + encodeURIComponent(q) + '&level=' + encodeURIComponent(level));
+    $('logCount').textContent = `${r.total} / 500 条 · 自动刷新`;
+    if (!r.items.length) {
+      box.innerHTML = '<div class="empty">' + (q || level ? '没有匹配的日志' : '暂无日志') + '</div>';
+      return;
+    }
+    box.innerHTML = r.items.map(it => `<div class="log-item">
+      <div class="log-top"><span>${esc(it.time)}</span><span class="lv ${esc(it.level)}">${logLevelLabel(it.level)}</span></div>
+      <div class="log-title">${esc(it.title)}</div>
+      ${it.detail ? `<div class="log-detail">${esc(it.detail)}</div>` : ''}
+    </div>`).join('');
+  } catch (e) {
+    box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+function logLevelLabel(l) {
+  return {success: '成功', warn: '警告', error: '错误', info: '信息'}[l] || l;
+}
+
+async function clearLogs() {
+  if (!confirm('清空当前面板日志？诊断包也会随之变空。')) return;
+  try { await api('/logs', {method: 'DELETE'}); await loadLogs(); toast('日志已清空'); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function downloadDiagnostics() {
+  try {
+    let r = await fetch('/api/diagnostics.zip', {headers: {'X-Panel-Key': panelKey()}});
+    if (r.status === 401) {
+      const k = await askPanelKey();
+      if (k) r = await fetch('/api/diagnostics.zip', {headers: {'X-Panel-Key': panelKey()}});
+    }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename="?([^";]+)"?/);
+    const name = m ? m[1] : 'yun139-diagnostics.zip';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  } catch (e) { toast('诊断包下载失败：' + e.message, true); }
+}
+
 // ---------------- shares ----------------
 async function addShare() {
   const link = $('shareLink').value.trim();
@@ -580,8 +738,13 @@ async function dropShare(i) {
 
 // ---------------- wiring ----------------
 document.addEventListener('click', e => {
-  if (!e.target.closest('#settingsMenu') && !e.target.closest('#settingsBtn')) closeSettings();
-  if (e.target.id === 'accountModal') { closeAccount(); return; }
+  if (e.target.classList.contains('modal')) {
+    if (e.target.id === 'accountModal') closeAccount();
+    if (e.target.id === 'settingsModal') closeSettings();
+    if (e.target.id === 'tokenModal') closeToken();
+    if (e.target.id === 'logsModal') closeLogs();
+    return;
+  }
   const t = e.target.closest('button, .nm, b');
   if (!t) return;
   if (t.dataset.tab) { switchTab(t.dataset.tab); return; }
@@ -592,9 +755,13 @@ document.addEventListener('click', e => {
   }
   if (t.dataset.close) { $(t.dataset.close).classList.remove('show'); return; }
   if (t.id === 'settingsBtn') { openSettings(); return; }
-  if (t.id === 'settingsCancel') { closeSettings(); return; }
   if (t.id === 'settingsSave') { saveSettings(); return; }
-  if (t.id === 'pwSave') { changePanelPassword(); return; }
+  if (t.id === 'openTokenBtn') { openToken(); return; }
+  if (t.id === 'openLogsBtn' || t.id === 'logsBtn') { openLogs(); return; }
+  if (t.id === 'tokenSave') { saveToken(); return; }
+  if (t.id === 'refreshLogs') { loadLogs().then(() => toast('日志已刷新')); return; }
+  if (t.id === 'clearLogs') { clearLogs(); return; }
+  if (t.id === 'downloadDiag') { downloadDiagnostics(); return; }
   if (t.id === 'accountBtn') { openAccount(); return; }
   if (t.id === 'refreshAcct') { loadAccount().then(() => toast('账号信息已刷新')); return; }
   if (t.id === 'loginBtn') { loginAndSave(); return; }
@@ -617,10 +784,18 @@ document.addEventListener('input', e => {
     S.filter = e.target.value;
     renderFiles();
   }
+  if (e.target.id === 'logSearch') {
+    clearTimeout(S.logDebounce);
+    S.logDebounce = setTimeout(loadLogs, 250);
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'logLevel') loadLogs();
+  if (e.target.id === 'tokenEnabled') syncTokenUI();
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeSettings(); closeAccount(); }
+  if (e.key === 'Escape') { closeSettings(); closeToken(); closeLogs(); closeAccount(); }
   if (e.key === 'Enter' && (e.target.id === 'shareLink' || e.target.id === 'sharePwd')) addShare();
 });
 

@@ -57,11 +57,21 @@ from app.main import app, parse_share_link  # noqa: E402
 assert parse_share_link("https://yun.139.com/w/#/share/aBc123?x=1") == "aBc123"
 assert parse_share_link("aBc123") == "aBc123"
 print("[OK] 分享链接解析")
+assert y.Yun139Client.normalize_mail_cookies(
+    "https://appmail.mail.10086.cn/x?sid=abc123&RMKEY=key456") == "Os_Sso_Sid=abc123; RMKEY=key456"
+assert y.Yun139Client.normalize_mail_cookies("Os_Sso_Sid=a; RMKEY=b; other=1") == "Os_Sso_Sid=a; RMKEY=b; other=1"
+print("[OK] 登录 URL 可还原 Cookie")
 
 with TestClient(app) as c:
     r = c.get("/api/config")
     assert r.status_code == 200, r.text
-    print("[OK] GET /api/config")
+    cfg = r.json()
+    assert cfg["name_conflict"] == "rename"
+    assert cfg["reserve_gb"] == 1
+    assert cfg["speed_limit_mbps"] == 0
+    assert cfg["retry_count"] == 3 and cfg["retry_interval"] == 30
+    assert cfg["access_token_enabled"] is False
+    print("[OK] GET /api/config（新增下载设置字段）")
 
     r = c.post("/api/setup", json={"mode": "authorization", "authorization": "Basic " + h.make_auth(days=1),
                                    "download_root": str(tmp / "dl")})
@@ -70,7 +80,12 @@ with TestClient(app) as c:
     print("[OK] 授权串登录（含 Basic 前缀），根目录项目数:", data["root_items"])
     stored = json.loads(Path(os.environ["DATA_DIR"], "config.json").read_text())
     assert stored["download_root"] == str(tmp / "dl"), stored["download_root"]
-    assert stored["authorization"] and not stored["authorization"].lower().startswith("basic ")
+    assert stored["authorization"].startswith("enc:v1:"), "授权串应加密落盘"
+    raw_cfg = Path(os.environ["DATA_DIR"], "config.json").read_text()
+    assert "Basic " not in raw_cfg and h.make_auth(days=1) not in raw_cfg
+    key_path = Path(os.environ["DATA_DIR"], ".config_key")
+    assert key_path.exists() and oct(key_path.stat().st_mode & 0o777) == "0o600"
+    print("[OK] 授权串加密落盘，密钥单独 600")
     print("[OK] 续期回写没有重置配置")
 
     r = c.post("/api/setup", json={"mode": "authorization", "authorization": ""})
@@ -99,6 +114,10 @@ with TestClient(app) as c:
     assert Path(t["dest"]).stat().st_size == src.stat().st_size
     print("[OK] 任务完成并落盘:", t["dest"])
 
+    r = c.post("/api/setup", json={"mode": "authorization", "authorization": "Basic not-a-token"})
+    assert r.status_code == 400 and r.json().get("ok") is False, r.text
+    print("[OK] 登录失败返回 400，不再 200+ok:false")
+
     r = c.post("/api/share", json={"link": "https://yun.139.com/w/#/share/L1", "password": ""})
     assert r.json()["ok"] is True, r.text
     assert len(r.json()["items"]) == 2
@@ -126,6 +145,37 @@ with TestClient(app) as c:
     assert a["ready"] is True and a["account"].startswith("138") and a["disk"]["total"] > 0
     assert "authorization" not in a and "mail_cookies" not in a
     print("[OK] 账号卡片：", a["account"], "到期剩余", a["days_left"], "天")
+
+    r = c.post("/api/config", json={"name_conflict": "skip", "reserve_gb": 2,
+                                    "speed_limit_mbps": 0, "retry_count": 1,
+                                    "retry_interval": 60, "notify_browser": True})
+    assert r.status_code == 200, r.text
+    r = c.post("/api/tasks", json={"files": [
+        {"file_id": "f1", "name": "movie.bin", "size": src.stat().st_size}]})
+    assert r.status_code == 200, r.text
+    skipped = r.json()["tasks"][0]
+    assert skipped["status"] == "skipped" and "已存在" in skipped["error"], skipped
+    print("[OK] 同名文件按「跳过」设置不覆盖")
+    c.post("/api/tasks/clear-finished")
+
+    r = c.get("/api/logs?limit=100")
+    logs = r.json()
+    assert logs["items"] and logs["total"] >= 1
+    assert any("下载完成" in x["title"] for x in logs["items"])
+    print("[OK] 日志接口，累计", logs["total"], "条")
+
+    r = c.get("/api/diagnostics.zip")
+    assert r.status_code == 200 and r.content[:2] == b"PK", r.status_code
+    z = __import__("zipfile").ZipFile(__import__("io").BytesIO(r.content))
+    names = set(z.namelist())
+    assert {"runtime.json", "config.redacted.json", "tasks.json", "logs.json"} <= names
+    assert "third-token" not in z.read("config.redacted.json").decode()
+    print("[OK] 诊断包包含运行信息/脱敏配置/任务/日志")
+
+    r = c.delete("/api/logs")
+    assert r.status_code == 200
+    assert c.get("/api/logs").json()["total"] == 1
+    print("[OK] 清空日志后只保留一条操作记录")
 
     r = c.get("/")
     assert r.status_code == 200 and "移动云" in r.text

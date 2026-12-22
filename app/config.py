@@ -5,8 +5,13 @@ import os
 import threading
 from pathlib import Path
 
+from . import secretbox
+
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 CONFIG_PATH = DATA_DIR / "config.json"
+KEY_PATH = DATA_DIR / ".config_key"
+
+SECRET_KEYS = ("authorization", "mail_cookies")
 
 DEFAULTS = {
     # 139 授权串：Basic 后面那段 base64（不含 Basic）
@@ -23,6 +28,19 @@ DEFAULTS = {
     "threads": 8,
     # 新建任务后是否自动开始
     "auto_start": True,
+    # 同名文件：rename 自动改名 / overwrite 覆盖 / skip 跳过并停住
+    "name_conflict": "rename",
+    # 下载完成/失败时发浏览器通知（需前端授权）
+    "notify_browser": False,
+    # 磁盘至少保留多少 GB
+    "reserve_gb": 1,
+    # 所有任务共享的总限速，MB/s，0 表示不限
+    "speed_limit_mbps": 0.0,
+    # 网络错误后的重试次数与间隔（秒）
+    "retry_count": 3,
+    "retry_interval": 30,
+    # 已完成/失败等终结任务最多保留多少条，0 表示不限制
+    "max_history": 200,
 }
 
 _lock = threading.RLock()
@@ -36,6 +54,9 @@ def load() -> dict:
                 stored = json.loads(CONFIG_PATH.read_text("utf-8"))
                 if isinstance(stored, dict):
                     cfg.update({k: v for k, v in stored.items() if k in DEFAULTS or k == "recent_shares"})
+                    for key in SECRET_KEYS:
+                        if cfg.get(key):
+                            cfg[key] = secretbox.decrypt(cfg[key], KEY_PATH)
             except (json.JSONDecodeError, OSError):
                 pass
         for key, env in (("authorization", "YUN139_AUTHORIZATION"),
@@ -59,6 +80,8 @@ def save(cfg: dict) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         clean = {k: cfg.get(k, DEFAULTS[k]) for k in DEFAULTS}
         clean["recent_shares"] = cfg.get("recent_shares") or []
+        for key in SECRET_KEYS:
+            clean[key] = secretbox.encrypt(clean[key], KEY_PATH)
         tmp = CONFIG_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2), "utf-8")
         # 里面有授权串和邮箱 Cookie，权限收到 600

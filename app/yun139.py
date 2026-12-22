@@ -122,7 +122,7 @@ class Yun139Client:
         if raw_auth[:7].lower() == "basic ":
             raw_auth = raw_auth[7:].strip()
         self.authorization = raw_auth
-        self.mail_cookies = (cfg.get("mail_cookies") or "").strip()
+        self.mail_cookies = self.normalize_mail_cookies(cfg.get("mail_cookies") or "")
         self.username = (cfg.get("username") or "").strip()
         self.save_cb = save_cb
         self.account = ""
@@ -431,6 +431,28 @@ class Yun139Client:
         return await self.link_personal(fid)
 
     # ---------- 邮箱 Cookie 快速登录 ----------
+    @staticmethod
+    def normalize_mail_cookies(raw: str) -> str:
+        """接受三种输入：完整 Cookie、登录后完整 URL、或 sid/RMKEY 片段。
+
+        appmail.mail.10086.cn 下拿不到 host-only 的 Os_Sso_Sid，但登录跳转 URL
+        的 sid 参数就是它，所以这里直接从 URL 里还原，避免用户卡在抓 Cookie。
+        """
+        raw = (raw or "").strip()
+        if not raw:
+            return ""
+        if raw.startswith("http") or ("sid=" in raw and "RMKEY=" in raw):
+            parsed = urllib.parse.urlparse(raw)
+            params = {}
+            for part in (parsed.query, parsed.fragment):
+                for k, v in urllib.parse.parse_qs(part).items():
+                    params.setdefault(k, v[0])
+            sid = params.get("sid") or params.get("Os_Sso_Sid") or ""
+            rmkey = params.get("RMKEY") or params.get("rmkey") or ""
+            if sid and rmkey:
+                return f"Os_Sso_Sid={sid}; RMKEY={rmkey}"
+        return raw
+
     @staticmethod
     def _cookie_value(cookies: str, name: str) -> str:
         for part in cookies.split(";"):

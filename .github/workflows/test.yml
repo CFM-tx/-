@@ -21,5 +21,7 @@ jobs:
         run: python tests/e2e_local.py
       - name: Panel API smoke
         run: python tests/api_smoke.py
-      - name: Panel password
+      - name: Preflight
+        run: python tests/preflight_smoke.py
+      - name: Access token
         run: python tests/panel_auth_smoke.py
