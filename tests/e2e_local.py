@@ -380,7 +380,8 @@ async def main():
 
     fake = {"id": "probe", "dest": str(tmp / "dl" / "dup.bin")}
     dl.tasks["probe"] = fake
-    assert dl._unique_dest(tmp / "dl" / "dup.bin", exclude_id="probe") != tmp / "dl" / "dup.bin"
+    assert dl._unique_dest(tmp / "dl" / "dup.bin") != tmp / "dl" / "dup.bin"
+    assert dl._unique_dest(tmp / "dl" / "dup.bin", exclude_id="probe") == tmp / "dl" / "dup.bin"
     dl.tasks.pop("probe")
     print("[OK] 同名文件按队列占用避让")
 
