@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v2.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v2.0.1` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -33,6 +33,10 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 |---|---|
 | ![网速详情](docs/screenshots/speed.png) | ![账号管理](docs/screenshots/account.png) |
 
+| 设置与面板密码 | 分享链接 |
+|---|---|
+| ![设置](docs/screenshots/settings.png) | ![分享](docs/screenshots/share.png) |
+
 移动端：
 
 <img src="docs/screenshots/mobile.png" alt="移动端" width="320">
@@ -56,7 +60,7 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 直接可用两套样板：[`docker-compose.deploy.yml`](docker-compose.deploy.yml) + [`.env.example`](.env.example)。
 
 要点：容器建议以 `user: "1000:1001"` 或 `PUID/PGID` 运行，下载目录要对该 UID 可写。
-v2.0.0 起面板按「网盘文件 / 下载任务 / 网速详情 / 分享链接」四个视图组织，账号管理里带授权状态与下载盘容量卡片；后端接口不变。
+v2.0.1 起面板按「网盘文件 / 下载任务 / 网速详情 / 分享链接」四个视图组织，账号管理里带授权状态与下载盘容量卡片；后端接口不变。
 
 v1.0.3 起启动会做自检：数据目录不可写直接打印中文诊断并以退出码 2 退出；下载目录不可写则继续启动，
 在面板里换目录即可，同时 `/healthz` 会带上逐项检查结果。
@@ -110,14 +114,16 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 
 ## 下载怎么用
 
-- **我的云盘**：进目录 → 勾选文件 → 「下载选中」。文件夹点「进入」。
-- **分享链接**：粘贴 `https://yun.139.com/w/#/share/xxxx`（+ 提取码）→ 自动列目录 → 勾选下载；最近的分享会留在列表里。
-- **任务队列**：进度、速度、剩余时间；暂停 / 继续 / 取消 / 删除记录。面板重启后 `.part` 与分段进度都在，继续即可续传。
+- **网盘文件**：进目录 → 每个文件点「下载」。文件夹点「进入」，顶部面包屑可回上级；搜索只过滤当前目录。
+- **分享链接**：粘贴 `https://yun.139.com/w/#/share/xxxx`（+ 提取码）→ 自动列目录 → 点文件下载；最近的分享会留在列表里。
+- **下载任务**：卡片显示进度、速度、剩余时间；按状态给暂停 / 继续 / 重试 / 取消 / 删除记录。面板重启后 `.part` 与分段进度都在，继续即可续传。
 - **删除记录不删文件**：点「删除记录」只清任务和 `.parts` 临时分段，已下载的成品保留；要连文件一起删，调接口时带 `?purge=true`。
 
 ## 安全建议
 
-- 只要面板不是只给自己用，**一定设 `PANEL_PASSWORD`**：没密码时同网段任何人都能浏览、建下载任务。
+- 只要面板不是只给自己用，**一定设面板密码**：没密码时同网段任何人都能浏览、建下载任务。
+- 密码可以先用 `PANEL_PASSWORD` / `PANEL_PASSWORD_FILE` 做初始值，再在面板「设置 → 面板访问密码」里改。改过之后以 `/data/panel_auth.json` 为准（PBKDF2 派生值，权限 600，不存明文），环境变量只作兜底。
+- **忘记密码**：删除 `/data/panel_auth.json` 并重启，会回落到环境变量密码；两者都没有时面板重新变成开放状态。
 - 分享记录接口不再回传提取码，只返回 `has_password`，打开时由服务端取。
 - 响应头带 CSP（`default-src 'self'`、`frame-ancestors 'none'`），面板只允许加载本站资源。
 - `/data/config.json` 存授权串和邮箱 Cookie，程序会写成 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
@@ -132,7 +138,7 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 | `DOWNLOAD_ROOT` | `/downloads` | 落盘目录 |
 | `MAX_TASKS` | 2 | 同时下载任务数 |
 | `THREADS` | 8 | 单任务分段线程（建议 4–8） |
-| `PANEL_PASSWORD` | 空 | 设置后访问面板要密码；为空时启动日志告警、面板顶部显示红色提示 |
+| `PANEL_PASSWORD` | 空 | 面板密码的初始值；为空时启动日志告警、面板顶部提示。面板里改过后以 `/data/panel_auth.json` 为准 |
 | `PANEL_PASSWORD_FILE` | 空 | 从文件读密码（compose secrets / docker secret），优先于明文变量 |
 | `PUID` / `PGID` | 空 | 以 root 启动时降权到该 UID:GID；已在 compose 写了 `user:` 时忽略 |
 | `PORT` | 8500 | 容器内监听端口 |

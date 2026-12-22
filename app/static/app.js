@@ -123,6 +123,8 @@ async function loadConfig() {
   const warn = $('warnBanner');
   if (warn && S.cfg.panel_password_set === false && !sessionStorage.getItem('warnDismissed')) warn.hidden = false;
   $('destPath').textContent = S.cfg.download_root || '/downloads';
+  const srcMap = {env: '当前：环境变量', file: '当前：面板修改（/data）', none: '当前：未设置'};
+  $('pwSource').textContent = srcMap[S.cfg.panel_password_source] || '当前：未设置';
 }
 
 async function loadVersion() {
@@ -135,6 +137,20 @@ async function loadVersion() {
 
 function openSettings() { $('settingsMenu').classList.add('show'); loadConfig().catch(e => toast(e.message, true)); }
 function closeSettings() { $('settingsMenu').classList.remove('show'); }
+
+async function changePanelPassword() {
+  const oldPw = $('pwOld').value;
+  const newPw = $('pwNew').value.trim();
+  if (newPw.length < 8) { toast('新密码至少 8 位', true); return; }
+  try {
+    await api('/panel-password', {method: 'POST', body: JSON.stringify({old_password: oldPw, new_password: newPw})});
+    localStorage.setItem('panelKey', newPw);
+    $('pwOld').value = '';
+    $('pwNew').value = '';
+    toast('面板密码已修改');
+    await loadConfig();
+  } catch (e) { toast(e.message, true); }
+}
 
 async function saveSettings() {
   const payload = {
@@ -564,6 +580,8 @@ async function dropShare(i) {
 
 // ---------------- wiring ----------------
 document.addEventListener('click', e => {
+  if (!e.target.closest('#settingsMenu') && !e.target.closest('#settingsBtn')) closeSettings();
+  if (e.target.id === 'accountModal') { closeAccount(); return; }
   const t = e.target.closest('button, .nm, b');
   if (!t) return;
   if (t.dataset.tab) { switchTab(t.dataset.tab); return; }
@@ -576,6 +594,7 @@ document.addEventListener('click', e => {
   if (t.id === 'settingsBtn') { openSettings(); return; }
   if (t.id === 'settingsCancel') { closeSettings(); return; }
   if (t.id === 'settingsSave') { saveSettings(); return; }
+  if (t.id === 'pwSave') { changePanelPassword(); return; }
   if (t.id === 'accountBtn') { openAccount(); return; }
   if (t.id === 'refreshAcct') { loadAccount().then(() => toast('账号信息已刷新')); return; }
   if (t.id === 'loginBtn') { loginAndSave(); return; }
@@ -602,6 +621,7 @@ document.addEventListener('input', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeSettings(); closeAccount(); }
+  if (e.key === 'Enter' && (e.target.id === 'shareLink' || e.target.id === 'sharePwd')) addShare();
 });
 
 (async function init() {

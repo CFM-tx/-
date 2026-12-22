@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hmac
 import json
 import os
 import platform
@@ -18,7 +17,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config as cfgmod, preflight
+from . import __version__, auth, config as cfgmod, preflight
 from .downloader import Downloader
 from .yun139 import Yun139Client, Yun139Error
 
@@ -28,22 +27,6 @@ state: dict = {"dl": None, "cfg": None, "client": None}
 # 启动自检结果，/healthz 直接读它，避免每次探活都写探针文件
 PREFLIGHT: dict = {"ok": False, "checks": [], "uid": ""}
 
-
-def _load_panel_password() -> str:
-    """面板密码既可用环境变量，也可用文件（compose secrets / docker secret）。"""
-    pw = os.environ.get("PANEL_PASSWORD", "").strip()
-    if pw:
-        return pw
-    secret = os.environ.get("PANEL_PASSWORD_FILE", "").strip()
-    if secret:
-        try:
-            return Path(secret).read_text("utf-8").strip()
-        except OSError as e:
-            print(f"[启动] 读取 PANEL_PASSWORD_FILE 失败：{e}", file=sys.stderr, flush=True)
-    return ""
-
-
-PANEL_PASSWORD = _load_panel_password()
 
 LINK_RE = re.compile(r"/share/([A-Za-z0-9_\-]+)")
 
@@ -66,12 +49,12 @@ async def lifespan(app: FastAPI):
         # 部署时容易被误判成代码崩溃，真正的权限诊断反而被淹掉
         sys.stderr.flush()
         os._exit(2)
-    if not PANEL_PASSWORD:
+    if not auth.enabled():
         print("[启动] 警告：面板未设置密码，任何能访问端口的人都能提交下载任务。"
-              "请配置 PANEL_PASSWORD 或 PANEL_PASSWORD_FILE。", file=sys.stderr, flush=True)
+              "请配置 PANEL_PASSWORD 或在面板里设置密码。", file=sys.stderr, flush=True)
     print(f"[启动] yun139-downloader v{__version__} 就绪：数据目录={cfgmod.DATA_DIR}，"
           f"下载目录={cfg['download_root']}，进程={report['uid']}，"
-          f"面板密码={'已设置' if PANEL_PASSWORD else '未设置'}", flush=True)
+          f"面板密码={'已设置（' + auth.source() + '）' if auth.enabled() else '未设置'}", flush=True)
     state["cfg"] = cfg
     state["client"] = _make_client(cfg)
     state["dl"] = Downloader(cfg, resolver=state["client"].resolve_link)
@@ -87,9 +70,9 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if PANEL_PASSWORD and request.url.path.startswith("/api"):
+    if request.url.path.startswith("/api") and auth.enabled():
         key = request.headers.get("x-panel-key") or request.cookies.get("panel_key") or ""
-        if not hmac.compare_digest(key, PANEL_PASSWORD):
+        if not auth.verify(key):
             return JSONResponse({"detail": "面板密码错误"}, status_code=401)
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -171,7 +154,8 @@ async def get_config():
     c["mail_cookies_set"] = bool(c.get("mail_cookies"))
     c["authorization"] = ""
     c["mail_cookies"] = ""
-    c["panel_password_set"] = bool(PANEL_PASSWORD)
+    c["panel_password_set"] = auth.enabled()
+    c["panel_password_source"] = auth.source()
     return c
 
 
@@ -204,6 +188,26 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
         if item["name"] == "下载目录":
             checks[i] = preflight.probe_writable(root, "下载目录", preflight.WARN)
     return {"ok": True}
+
+
+@app.post("/api/panel-password")
+async def change_panel_password(payload: dict = Body(...)):  # noqa: B008
+    """修改面板密码：老的写进 PBKDF2 派生文件，之后以文件为准。"""
+    old = str(payload.get("old_password") or "")
+    new = str(payload.get("new_password") or "").strip()
+    if not auth.verify(old):
+        raise HTTPException(403, "当前密码不正确")
+    if not (8 <= len(new) <= 200):
+        raise HTTPException(400, "新密码长度需要 8–200 位")
+    if old and new == old:
+        raise HTTPException(400, "新密码不能和当前密码相同")
+    try:
+        auth.set_password(new)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"密码文件写入失败：{e.strerror or e}")
+    return {"ok": True, "source": auth.source()}
 
 
 @app.post("/api/setup")
