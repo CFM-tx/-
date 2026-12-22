@@ -5,7 +5,7 @@
 [![tests](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml)
 
 ```bash
-git clone git@github.com:CFM-tx/cm139-puller.git
+git clone https://github.com/CFM-tx/cm139-puller.git
 ```
 
 **一个容器、一个进程，不依赖 OpenList / AList / aria2 或任何其他网盘软件。**
