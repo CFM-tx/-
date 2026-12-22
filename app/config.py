@@ -49,6 +49,8 @@ _lock = threading.RLock()
 def load() -> dict:
     with _lock:
         cfg = dict(DEFAULTS)
+        plain = False
+        broken = False
         if CONFIG_PATH.exists():
             try:
                 stored = json.loads(CONFIG_PATH.read_text("utf-8"))
@@ -56,9 +58,16 @@ def load() -> dict:
                     cfg.update({k: v for k, v in stored.items() if k in DEFAULTS or k == "recent_shares"})
                     for key in SECRET_KEYS:
                         if cfg.get(key):
+                            if not str(cfg[key]).startswith(secretbox.PREFIX):
+                                plain = True
                             cfg[key] = secretbox.decrypt(cfg[key], KEY_PATH)
+                            if not cfg[key]:
+                                broken = True
             except (json.JSONDecodeError, OSError):
                 pass
+        if plain and not broken:
+            # v2.0.x 的 config.json 是明文，升级后首次加载就地加密
+            save(cfg)
         for key, env in (("authorization", "YUN139_AUTHORIZATION"),
                          ("mail_cookies", "YUN139_MAIL_COOKIES"),
                          ("username", "YUN139_USERNAME"),

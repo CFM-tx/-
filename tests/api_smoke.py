@@ -50,6 +50,17 @@ y.SSO_ARTIFACT = f"http://127.0.0.1:{fport}/setting/s"
 y.SSO_LOGIN = f"http://127.0.0.1:{fport}/user/thirdlogin"
 y.REFRESH_URL = f"http://127.0.0.1:{fport}/tellin/authTokenRefresh.do"
 
+# v2.0.x 的明文配置应在首次加载时就地加密，且凭据可正常读出
+legacy_cfg = Path(os.environ["DATA_DIR"], "config.json")
+legacy_cfg.write_text(json.dumps({"authorization": "Basic legacy-plain",
+                                  "mail_cookies": "Os_Sso_Sid=a; RMKEY=b"}), "utf-8")
+from app import config as cfgmod
+assert cfgmod.load()["authorization"] == "Basic legacy-plain"
+migrated = json.loads(legacy_cfg.read_text("utf-8"))
+assert migrated["authorization"].startswith("enc:v1:")
+assert migrated["mail_cookies"].startswith("enc:v1:")
+print("[OK] 旧明文配置首次加载自动加密")
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app, parse_share_link  # noqa: E402
