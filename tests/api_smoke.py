@@ -78,7 +78,9 @@ with TestClient(app) as c:
     print("[OK] 浏览个人云根目录，", len(items), "项")
 
     r = c.post("/api/tasks", json={"files": [
-        {"file_id": "f1", "name": "movie.bin", "size": src.stat().st_size}]})
+        {"file_id": "f1", "name": "movie.bin", "size": src.stat().st_size}],
+        "dest_dir": "/tmp/should-not-be-used"})
+    assert not Path("/tmp/should-not-be-used").exists(), "dest_dir 不应被采纳"
     tid = r.json()["tasks"][0]["id"]
     done = False
     for _ in range(200):
@@ -99,6 +101,10 @@ with TestClient(app) as c:
     r = c.get("/api/shares")
     assert r.json() and r.json()[0]["link"] == "L1"
     print("[OK] 分享记录")
+
+    mode = oct(os.stat(Path(os.environ["DATA_DIR"], "config.json")).st_mode & 0o777)
+    assert mode == "0o600", mode
+    print("[OK] 配置文件权限 600")
 
     r = c.get("/api/status")
     s = r.json()

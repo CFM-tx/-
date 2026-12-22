@@ -286,16 +286,19 @@ async def main():
 
     views = await dl.add([{"file_id": "f1", "name": "movie.bin", "size": SIZE}])
     tid = views[0]["id"]
+    assert views[0]["size"] == SIZE, views[0]  # 大小必须保留，否则不会走分段
     await wait_status(dl, tid, {"completed", "failed"})
+    assert len(dl.tasks[tid]["pieces"]) > 1, "应走分段下载"
     assert sha256(Path(dl.tasks[tid]["dest"])) == expect
-    print("[OK] 个人云分段下载完成，SHA-256 一致")
+    print("[OK] 个人云分段下载完成，SHA-256 一致（分段数", len(dl.tasks[tid]["pieces"]), "）")
 
     await dl.add([{"file_id": "f1", "name": "movie.bin", "size": SIZE}])
     tid2 = [k for k, v in dl.tasks.items() if v["status"] in ("queued", "running")][0]
     await wait_status(dl, tid2, {"running"})
-    await asyncio.sleep(0.7)
+    await asyncio.sleep(0.8)
     await dl.pause(tid2)
-    await wait_status(dl, tid2, {"paused"})
+    t2 = await wait_status(dl, tid2, {"paused"})
+    assert 0 < t2["loaded"] < SIZE, t2["loaded"]
     await dl.resume(tid2)
     await wait_status(dl, tid2, {"completed", "failed"})
     assert sha256(Path(dl.tasks[tid2]["dest"])) == expect
@@ -306,9 +309,19 @@ async def main():
     assert sha256(Path(dl.tasks[sid_task]["dest"])) == expect_share
     print("[OK] 分享文件下载完成，哈希一致")
 
+    # 删除记录默认不删已下载的文件
+    dest = Path(dl.tasks[tid]["dest"])
+    await dl.delete(tid)
+    assert dest.exists() and tid not in dl.tasks
+    print("[OK] 删除记录保留文件")
+
+    state = json.loads(Path(cfg["_data_dir"], "tasks.json").read_text())
+    assert all("raw_url" not in t for t in state["tasks"])
+    print("[OK] 任务状态不落盘直链")
+
     await dl.shutdown()
     dl2 = Downloader(cfg, resolver=c.resolve_link)
-    assert tid in dl2.tasks
+    assert tid2 in dl2.tasks
     print("[OK] 任务状态持久化（重启可读回）")
     await dl2.shutdown()
 

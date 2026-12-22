@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import os
 import re
@@ -46,9 +47,13 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 async def guard(request: Request, call_next):
     if PANEL_PASSWORD and request.url.path.startswith("/api"):
         key = request.headers.get("x-panel-key") or request.cookies.get("panel_key") or ""
-        if key != PANEL_PASSWORD:
+        if not hmac.compare_digest(key, PANEL_PASSWORD):
             return JSONResponse({"detail": "面板密码错误"}, status_code=401)
-    return await call_next(request)
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    return resp
 
 
 def _make_client(cfg: dict) -> Yun139Client:
@@ -56,7 +61,7 @@ def _make_client(cfg: dict) -> Yun139Client:
         cfg["authorization"] = auth
         try:
             cfgmod.save(cfg)
-        except Exception:
+        except Exception:  # noqa: BLE001,S110
             pass
 
     return Yun139Client(cfg, save_cb=on_auth)
@@ -91,6 +96,7 @@ async def healthz():
 async def get_config():
     c = dict(cfg())
     c.pop("_data_dir", None)
+    c.pop("recent_shares", None)  # 分享记录单独走 /api/shares，不在这里回传
     c["authorization_set"] = bool(c.get("authorization"))
     c["mail_cookies_set"] = bool(c.get("mail_cookies"))
     c["authorization"] = ""
@@ -100,13 +106,16 @@ async def get_config():
 
 
 @app.post("/api/config")
-async def set_config(payload: dict = Body(...)):
+async def set_config(payload: dict = Body(...)):  # noqa: B008
     c = cfg()
     if payload.get("download_root"):
         c["download_root"] = str(payload["download_root"]).strip()
-    for key in ("max_tasks", "threads"):
+    for key, cap in (("max_tasks", 8), ("threads", 32)):
         if payload.get(key) not in (None, ""):
-            c[key] = max(1, int(payload[key]))
+            try:
+                c[key] = max(1, min(cap, int(payload[key])))
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"{key} 必须是数字")
     if "auto_start" in payload:
         c["auto_start"] = bool(payload["auto_start"])
     cfgmod.save(c)
@@ -116,7 +125,7 @@ async def set_config(payload: dict = Body(...)):
 
 
 @app.post("/api/setup")
-async def setup(payload: dict = Body(...)):
+async def setup(payload: dict = Body(...)):  # noqa: B008
     """两种登录：粘贴授权串，或用邮箱 Cookie + 手机号快速登录。"""
     c = cfg()
     mode = payload.get("mode") or ("authorization" if payload.get("authorization") else "cookies")
@@ -154,7 +163,7 @@ async def setup(payload: dict = Body(...)):
     if old is not None and old is not client:
         try:
             await old.close()
-        except Exception:
+        except Exception:  # noqa: BLE001,S110
             pass
     return {"ok": True, "account": client.account, "root_items": len(items)}
 
@@ -228,7 +237,7 @@ def parse_share_link(raw: str) -> str:
 
 
 @app.post("/api/share")
-async def add_share(payload: dict = Body(...)):
+async def add_share(payload: dict = Body(...)):  # noqa: B008
     link = parse_share_link(payload.get("link", ""))
     if not link:
         raise HTTPException(400, "分享链接格式不对，应形如 https://yun.139.com/w/#/share/xxxx")
@@ -268,20 +277,32 @@ async def list_tasks():
 
 
 @app.post("/api/tasks")
-async def create_tasks(payload: dict = Body(...)):
+async def create_tasks(payload: dict = Body(...)):  # noqa: B008
     files = payload.get("files") or []
     if isinstance(files, str):
         files = [{"file_id": files}]
-    if not files:
+    if not isinstance(files, list) or not files:
         raise HTTPException(400, "files 不能为空")
-    views = await dl().add(files, payload.get("dest_dir"))
+    clean = []
+    for item in files:
+        if not isinstance(item, dict) or not item.get("file_id"):
+            raise HTTPException(400, "每个文件都需要 file_id")
+        try:
+            size = max(0, int(item.get("size") or 0))
+        except (TypeError, ValueError):
+            size = 0
+        clean.append({"file_id": str(item["file_id"]),
+                      "name": str(item.get("name") or ""),
+                      "size": size})
+    # 目标目录固定为配置里的 download_root，不接受客户端传来的任意路径
+    views = await dl().add(clean)
     if not views:
         raise HTTPException(409, "这些文件已经在任务队列里了")
     return {"ok": True, "tasks": views}
 
 
 @app.post("/api/tasks/{tid}/{action}")
-async def task_action(tid: str, action: str):
+async def task_action(tid: str, action: str, purge: bool = False):
     try:
         if action == "pause":
             return await dl().pause(tid)
@@ -290,7 +311,7 @@ async def task_action(tid: str, action: str):
         if action == "cancel":
             return await dl().cancel(tid)
         if action == "delete":
-            await dl().delete(tid)
+            await dl().delete(tid, purge=purge)
             return {"ok": True}
     except KeyError:
         raise HTTPException(404, "任务不存在")

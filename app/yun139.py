@@ -16,6 +16,7 @@ Python 实现，因此本项目整体按 AGPL-3.0 发布，详见 LICENSE。
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -25,7 +26,7 @@ import string
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from Crypto.Cipher import AES
@@ -34,7 +35,7 @@ from Crypto.Util.Padding import pad, unpad
 # OpenList 139 驱动里用到的固定 AES 材料
 _KEY_HEX_1 = "73634235495062495331515373756c734e7253306c673d3d"  # 外层请求（SSO）
 _KEY_HEX_2 = "7150714477323633586746674c337538"                  # 内层响应
-_SHARE_AES_KEY = "PVGDwmcvfs1uV3d1".encode()                      # 分享接口
+_SHARE_AES_KEY = b"PVGDwmcvfs1uV3d1"                      # 分享接口
 
 _UA_PC = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
@@ -48,7 +49,7 @@ SSO_LOGIN = "https://user-njs.yun.139.com/user/thirdlogin"
 
 
 def api_url(host: str, path: str) -> str:
-    if host.startswith("http://") or host.startswith("https://"):
+    if host.startswith(("http://", "https://")):
         return host.rstrip("/") + path
     return f"https://{host}{path}"
 
@@ -127,6 +128,8 @@ class Yun139Client:
         self.family_host = ""
         self.group_host = ""
         self._ready = False
+        self._expiry_ms = 0
+        self._refresh_lock = asyncio.Lock()
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=60.0), follow_redirects=True)
 
     # ---------- 基础 ----------
@@ -160,9 +163,14 @@ class Yun139Client:
         """接近过期时用 XML 接口续期，成功后回写配置。"""
         if not self._expiry_ms:
             return False
-        remain = self._expiry_ms - int(time.time() * 1000)
-        if remain > 1000 * 60 * 60 * 24 * 15:
-            return False
+        async with self._refresh_lock:
+            # 锁内重新判断：并发调用时只让第一个真正续期
+            remain = self._expiry_ms - int(time.time() * 1000)
+            if remain > 1000 * 60 * 60 * 24 * 15:
+                return False
+            return await self._do_refresh()
+
+    async def _do_refresh(self) -> bool:
         body = (f"<root><token>{self.token_str}</token><account>{self.account}</account>"
                 "<clienttype>656</clienttype></root>")
         r = await self._http.post(REFRESH_URL,
@@ -176,6 +184,9 @@ class Yun139Client:
         self.token_str = new_token
         self.authorization = base64.b64encode(
             f"{self.prefix}:{self.account}:{new_token}".encode()).decode()
+        # 关键：同步新的过期时间，否则 15 天内每次请求都会再续一次
+        seg = new_token.split("|")
+        self._expiry_ms = int(seg[3]) if len(seg) >= 4 and seg[3].isdigit() else 0
         if self.save_cb:
             self.save_cb(self.authorization)
         return True
@@ -270,7 +281,7 @@ class Yun139Client:
         parent_id = parent_id or "root"
         out: list[dict] = []
         cursor = ""
-        while True:
+        for _ in range(200):  # 最多 2 万项，防异常目录把接口拖死
             data = await self._personal_post("/file/list", {
                 "imageThumbnailStyleList": ["Small", "Large"],
                 "orderBy": "updated_at",
@@ -332,7 +343,10 @@ class Yun139Client:
         if text.startswith("{"):
             data = json.loads(text)
         else:
-            raw = base64.b64decode(text)
+            try:
+                raw = base64.b64decode(text, validate=True)
+            except ValueError as e:
+                raise Yun139Error(f"分享接口返回异常（HTTP {r.status_code}）") from e
             if len(raw) < 16:
                 raise Yun139Error("分享接口返回数据异常")
             data = json.loads(_aes_cbc_decrypt(raw[16:], _SHARE_AES_KEY, raw[:16]))
@@ -385,8 +399,14 @@ class Yun139Client:
         个人云：纯 fileId；分享：s:<base64(json)>
         """
         if fid.startswith("s:"):
-            raw = base64.urlsafe_b64decode(fid[2:] + "===")
-            return json.loads(raw)
+            try:
+                raw = base64.urlsafe_b64decode(fid[2:] + "===")
+                info = json.loads(raw)
+            except (ValueError, json.JSONDecodeError) as e:
+                raise Yun139Error(f"文件 ID 不合法：{e}") from e
+            if not isinstance(info, dict) or not info.get("link"):
+                raise Yun139Error("分享文件 ID 缺少必要字段")
+            return info
         return {"kind": "personal", "file_id": fid}
 
     async def resolve_link(self, fid: str) -> dict:

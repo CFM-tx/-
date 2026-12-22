@@ -17,8 +17,6 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
-from urllib.parse import urlparse
 
 import aiofiles
 import httpx
@@ -72,7 +70,7 @@ class Downloader:
                 continue
             # 上次没跑完的，重启后回到队列
             if item.get("status") in ("running", "queued"):
-                item["status"] = "queued"
+                item["status"] = "queued" if self.cfg.get("auto_start", True) else "paused"
             elif item.get("status") == "pausing":
                 item["status"] = "paused"
             item["speed"] = 0
@@ -80,13 +78,16 @@ class Downloader:
 
     async def _save(self):
         async with self._save_lock:
-            snapshot = {"tasks": list(self.tasks.values())}
+            snapshot = {"tasks": [{k: v for k, v in t.items()
+                                  if k not in ("raw_url", "pause_requested", "cancel_requested")}
+                                 for t in self.tasks.values()]}
             text = json.dumps(snapshot, ensure_ascii=False)
 
             def write():
                 self.state_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.state_path.with_suffix(".tmp")
                 tmp.write_text(text, "utf-8")
+                os.chmod(tmp, 0o600)
                 os.replace(tmp, self.state_path)
 
             await asyncio.to_thread(write)
@@ -119,7 +120,7 @@ class Downloader:
     def list_views(self) -> list[dict]:
         return [self.view(t) for t in sorted(self.tasks.values(), key=lambda x: x.get("created", 0))]
 
-    async def add(self, files: list[dict], dest_dir: Optional[str] = None) -> list[dict]:
+    async def add(self, files: list[dict], dest_dir: str | None = None) -> list[dict]:
         added = []
         target = Path(dest_dir or self.cfg.get("download_root", "/downloads"))
         target.mkdir(parents=True, exist_ok=True)
@@ -139,7 +140,6 @@ class Downloader:
                 "file_id": fid,
                 "size": int(item.get("size") or 0),
                 "dest": str(dest),
-                "size": 0,
                 "loaded": 0,
                 "speed": 0,
                 "status": "queued" if self.cfg.get("auto_start", True) else "paused",
@@ -158,12 +158,16 @@ class Downloader:
 
     @staticmethod
     def _unique_dest(dest: Path) -> Path:
-        if not dest.exists():
+        def free(p: Path) -> bool:
+            # 同名的临时分段文件也算占用，避免两个任务抢同一个 .parts
+            return not p.exists() and not Path(str(p) + ".parts").exists()
+
+        if free(dest):
             return dest
         stem, suffix = dest.stem, dest.suffix
         for i in range(1, 1000):
             cand = dest.with_name(f"{stem} ({i}){suffix}")
-            if not cand.exists():
+            if free(cand):
                 return cand
         return dest.with_name(f"{stem} ({int(time.time())}){suffix}")
 
@@ -203,7 +207,7 @@ class Downloader:
         await self._save()
         return self.view(t)
 
-    async def delete(self, tid: str, purge: bool = True) -> None:
+    async def delete(self, tid: str, purge: bool = False) -> None:
         t = self.tasks.get(tid)
         if not t:
             return
@@ -214,8 +218,19 @@ class Downloader:
             await asyncio.sleep(0.2)
         if purge:
             self._cleanup_files(t)
+        else:
+            self._cleanup_partials(t)
         self.tasks.pop(tid, None)
         await self._save()
+
+    def _cleanup_partials(self, t: dict):
+        for suffix in (".parts", ".parts.json"):
+            p = Path(t["dest"] + suffix)
+            try:
+                if p.exists() and p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
 
     def _cleanup_files(self, t: dict):
         for suffix in ("", ".parts", ".parts.json"):
@@ -295,9 +310,9 @@ class Downloader:
             try:
                 await self._attempt(t, part, parts_meta)
                 return
-            except (httpx.HTTPError, Yun139Error) as e:
+            except (httpx.HTTPError, Yun139Error):
                 if attempt >= 2:
-                    raise e
+                    raise
                 # 直链有时效，重新取一次再续
                 info = await self.resolver(t["file_id"])
                 if info.get("url"):
@@ -313,10 +328,12 @@ class Downloader:
             pieces = self._load_pieces(parts_meta, size, t)
             if not part.exists():
                 part.parent.mkdir(parents=True, exist_ok=True)
-                with open(part, "wb") as f:
+                with open(part, "wb") as f:  # noqa: ASYNC230
                     f.truncate(size)
+                for p in pieces:
+                    p["done"] = 0
             t["pieces"] = pieces
-            await self._run_ranged(t, url, part, pieces)
+            await self._run_ranged(t, url, part, pieces, parts_meta)
         else:
             # 单线程整条流：不支持 Range 时不保留断点，只能重下
             await self._run_single(t, url, part, size)
@@ -327,16 +344,17 @@ class Downloader:
         headers = self._auth_headers(url, t)
         headers["Range"] = "bytes=0-0"
         try:
-            r = await self.http.get(url, headers=headers)
+            async with self.http.stream("GET", url, headers=headers) as r:
+                code = r.status_code
         except httpx.HTTPError as e:
             raise Yun139Error(f"探测直链失败：{e}")
-        if r.status_code == 206:
+        if code == 206:
             return True
-        if r.status_code == 200:
+        if code == 200:
             return False
-        if r.status_code in (401, 403):
-            raise Yun139Error(f"直链鉴权失败（HTTP {r.status_code}），授权可能已过期，请重新登录")
-        raise Yun139Error(f"直链不可用（HTTP {r.status_code}）")
+        if code in (401, 403):
+            raise Yun139Error(f"直链鉴权失败（HTTP {code}），授权可能已过期，请重新登录")
+        raise Yun139Error(f"直链不可用（HTTP {code}）")
 
     def _auth_headers(self, url: str, t: dict) -> dict:
         """直链都在 139 的 CDN 上，不带任何本地凭据，避免泄漏。"""
@@ -368,7 +386,8 @@ class Downloader:
         tmp.write_text(json.dumps({"size": size, "pieces": pieces}), "utf-8")
         os.replace(tmp, meta_path)
 
-    async def _run_ranged(self, t: dict, url: str, part: Path, pieces: list[dict]):
+    async def _run_ranged(self, t: dict, url: str, part: Path, pieces: list[dict],
+                          meta_path: Path):
         pending = [i for i, p in enumerate(pieces) if p["start"] + p["done"] <= p["end"]]
         queue: asyncio.Queue[int] = asyncio.Queue()
         for i in pending:
@@ -399,7 +418,7 @@ class Downloader:
                     return
 
         workers = [asyncio.create_task(worker()) for _ in range(threads)]
-        prog = asyncio.create_task(self._progress_loop(t, pieces))
+        prog = asyncio.create_task(self._progress_loop(t, pieces, meta_path))
         try:
             results = await asyncio.gather(*workers, return_exceptions=True)
             for res in results:
@@ -477,7 +496,7 @@ class Downloader:
         if size and t["loaded"] != size:
             raise Yun139Error(f"文件不完整：{t['loaded']}/{size}")
 
-    async def _progress_loop(self, t: dict, pieces: list[dict]):
+    async def _progress_loop(self, t: dict, pieces: list[dict], meta_path: Path):
         last_loaded = t.get("loaded", 0)
         last_t = time.time()
         while True:
@@ -491,6 +510,11 @@ class Downloader:
             last_t = now
             if now - (t.get("updated") or 0) > 5:
                 t["updated"] = now
+                # 分段进度也定期落盘，进程被强杀后还能从断点续
+                try:
+                    self._write_meta(meta_path, int(t.get("size") or 0), pieces)
+                except OSError:
+                    pass
                 await self._save()
 
     def _tick(self, t: dict):

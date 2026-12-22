@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v1.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v1.0.1` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -83,6 +83,13 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 - **我的云盘**：进目录 → 勾选文件 → 「下载选中」。文件夹点「进入」。
 - **分享链接**：粘贴 `https://yun.139.com/w/#/share/xxxx`（+ 提取码）→ 自动列目录 → 勾选下载；最近的分享会留在列表里。
 - **任务队列**：进度、速度、剩余时间；暂停 / 继续 / 取消 / 删除记录。面板重启后 `.part` 与分段进度都在，继续即可续传。
+- **删除记录不删文件**：点「删除记录」只清任务和 `.parts` 临时分段，已下载的成品保留；要连文件一起删，调接口时带 `?purge=true`。
+
+## 安全建议
+
+- 只要面板不是只给自己用，**一定设 `PANEL_PASSWORD`**：没密码时同网段任何人都能浏览、建下载任务、看到分享记录。
+- `/data/config.json` 存授权串和邮箱 Cookie，程序会写成 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
+- 建议只监听内网 / 通过反代加 HTTPS，不要把 8500 直接映射到公网。
 
 ## 参数
 
@@ -97,6 +104,13 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 | `YUN139_AUTHORIZATION` | 空 | 直接注入授权串，省得面板里填 |
 | `YUN139_MAIL_COOKIES` / `YUN139_USERNAME` | 空 | 直接注入 Cookie 与手机号 |
 | `DATA_DIR` | `/data` | 配置与任务状态目录 |
+
+## 性能与限制
+
+- 分段策略：每段取 `文件大小 / (线程×4)`，夹在 4–64MB；48MB 文件按 6 线程切成 12 段。线程建议 4–8，太高容易被风控。
+- 直链有时效，每次开跑和失败重试都会重新取链；单条流不支持 Range 时无法断点续传，只能重下。
+- 目录一次最多翻 200 页（约 2 万项），防止异常目录把接口拖死。
+- 同一文件在队列里只允许一个任务，避免两个任务抢同一个 `.parts`。
 
 ## 已验证内容（本地假服务，未碰真实账号）
 

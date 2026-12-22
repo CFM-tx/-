@@ -61,4 +61,6 @@ def save(cfg: dict) -> None:
         clean["recent_shares"] = cfg.get("recent_shares") or []
         tmp = CONFIG_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2), "utf-8")
+        # 里面有授权串和邮箱 Cookie，权限收到 600
+        os.chmod(tmp, 0o600)
         os.replace(tmp, CONFIG_PATH)
