@@ -2,6 +2,12 @@
 
 `v1.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
+[![tests](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml)
+
+```bash
+git clone git@github.com:CFM-tx/cm139-puller.git
+```
+
 **一个容器、一个进程，不依赖 OpenList / AList / aria2 或任何其他网盘软件。**
 
 浏览中国移动云盘（139）目录 → 勾选文件 → 多线程分段下载到 NAS 本地盘，带任务队列、实时速度、暂停/继续、断点续传；分享链接直接粘进来就能浏览、下载。
