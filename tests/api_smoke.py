@@ -15,7 +15,7 @@ from http.server import ThreadingHTTPServer  # noqa: E402
 import e2e_local as h  # 复用 e2e 里的 Fake139 / RangeHandler
 import app.yun139 as y  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp(prefix="cm139-api-"))
+tmp = Path(tempfile.mkdtemp(prefix="yun139-api-"))
 os.environ["DATA_DIR"] = str(tmp / "data")
 os.environ["DOWNLOAD_ROOT"] = str(tmp / "dl")
 Path(os.environ["DATA_DIR"]).mkdir(parents=True)

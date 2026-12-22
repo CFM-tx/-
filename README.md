@@ -1,11 +1,11 @@
-# cm139-puller · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
+# yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
 `v1.0.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
-[![tests](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/cm139-puller/actions/workflows/test.yml)
+[![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
 ```bash
-git clone https://github.com/CFM-tx/cm139-puller.git
+git clone https://github.com/CFM-tx/yun139-downloader.git
 ```
 
 **一个容器、一个进程，不依赖 OpenList / AList / aria2 或任何其他网盘软件。**
@@ -13,7 +13,7 @@ git clone https://github.com/CFM-tx/cm139-puller.git
 浏览中国移动云盘（139）目录 → 勾选文件 → 多线程分段下载到 NAS 本地盘，带任务队列、实时速度、暂停/继续、断点续传；分享链接直接粘进来就能浏览、下载。
 
 ```
-浏览器 ──HTTP──> cm139-puller（FastAPI 单进程）
+浏览器 ──HTTP──> yun139-downloader（FastAPI 单进程）
                     ├─ 139 直连驱动（登录 / 续期 / 列目录 / 取直链 / 分享 AES）
                     ├─ 下载引擎（分段并发 + .part 续传 + 队列）
                     └─ 单页面板（无构建步骤）
@@ -37,9 +37,9 @@ git clone https://github.com/CFM-tx/cm139-puller.git
 ## 飞牛 fnOS 部署
 
 ```bash
-# 把项目放到 /vol1/1000/docker/cm139-puller，改 compose 里的下载目录：
+# 把项目放到 /vol1/1000/docker/yun139-downloader，改 compose 里的下载目录：
 #   - /vol1/1000/下载:/downloads
-cd /vol1/1000/docker/cm139-puller
+cd /vol1/1000/docker/yun139-downloader
 docker compose up -d --build
 ```
 
@@ -48,13 +48,13 @@ docker compose up -d --build
 也可以只跑镜像：
 
 ```bash
-docker build -t cm139-puller .
-docker run -d --name cm139-puller --restart unless-stopped \
+docker build -t yun139-downloader .
+docker run -d --name yun139-downloader --restart unless-stopped \
   -p 8500:8500 \
   -e PANEL_PASSWORD=你的面板密码 \
   -v /vol1/1000/docker/puller-data:/data \
   -v /vol1/1000/下载:/downloads \
-  cm139-puller
+  yun139-downloader
 ```
 
 ## 登录：两种方式
@@ -115,7 +115,7 @@ docker run -d --name cm139-puller --restart unless-stopped \
 ## 目录结构
 
 ```
-cm139-puller/
+yun139-downloader/
 ├── app/
 │   ├── yun139.py        # 139 直连驱动：登录、续期、路由、列表、直链、分享 AES
 │   ├── downloader.py    # 分段并发下载、断点续传、队列

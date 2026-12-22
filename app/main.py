@@ -1,4 +1,4 @@
-"""cm139-puller 后端：单进程直连中国移动云盘，不再依赖 OpenList。"""
+"""yun139-downloader 后端：单进程直连中国移动云盘，不再依赖 OpenList。"""
 
 from __future__ import annotations
 

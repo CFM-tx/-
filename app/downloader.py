@@ -340,7 +340,7 @@ class Downloader:
 
     def _auth_headers(self, url: str, t: dict) -> dict:
         """直链都在 139 的 CDN 上，不带任何本地凭据，避免泄漏。"""
-        return {"User-Agent": "cm139-puller/1.0"}
+        return {"User-Agent": "yun139-downloader/1.0"}
 
     def _load_pieces(self, meta_path: Path, size: int, t: dict) -> list[dict]:
         threads = max(1, int(t.get("threads") or 8))

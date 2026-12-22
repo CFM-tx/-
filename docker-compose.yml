@@ -1,8 +1,8 @@
 services:
   puller:
     build: .
-    image: cm139-puller:latest
-    container_name: cm139-puller
+    image: yun139-downloader:latest
+    container_name: yun139-downloader
     restart: unless-stopped
     ports:
       - "8500:8500"

@@ -223,7 +223,7 @@ async def wait_status(dl, tid, targets, timeout=120):
 
 
 async def main():
-    tmp = Path(tempfile.mkdtemp(prefix="cm139-e2e-"))
+    tmp = Path(tempfile.mkdtemp(prefix="yun139-e2e-"))
     src = tmp / "source.bin"
     src.write_bytes(os.urandom(SIZE))
     share_src = tmp / "share.bin"
