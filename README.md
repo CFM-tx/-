@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v1.0.1` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v1.0.2` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -87,7 +87,8 @@ docker run -d --name yun139-downloader --restart unless-stopped \
 
 ## 安全建议
 
-- 只要面板不是只给自己用，**一定设 `PANEL_PASSWORD`**：没密码时同网段任何人都能浏览、建下载任务、看到分享记录。
+- 只要面板不是只给自己用，**一定设 `PANEL_PASSWORD`**：没密码时同网段任何人都能浏览、建下载任务。
+- 分享记录接口不再回传提取码，只返回 `has_password`，打开时由服务端取。
 - `/data/config.json` 存授权串和邮箱 Cookie，程序会写成 `600`；`tasks.json` 同样 `600`，且**不落盘下载直链**（直链带鉴权参数，只在内存里用）。
 - 建议只监听内网 / 通过反代加 HTTPS，不要把 8500 直接映射到公网。
 

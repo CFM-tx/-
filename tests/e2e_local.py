@@ -79,6 +79,36 @@ class RangeHandler(BaseHTTPRequestHandler):
                 time.sleep(DELAY)
 
 
+class OvershootRange(RangeHandler):
+    """故意无视 Range 的 end，从 start 一直发到文件尾，用来验证客户端截断。"""
+
+    def do_GET(self):
+        size = os.path.getsize(self.file_path)
+        start = 0
+        rng = self.headers.get("Range")
+        if rng:
+            m = re.match(r"bytes=(\d+)-", rng)
+            if m:
+                start = int(m.group(1))
+        self.send_response(206)
+        self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(size - start))
+        self.end_headers()
+        with open(self.file_path, "rb") as f:
+            f.seek(start)
+            left = size - start
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                left -= len(chunk)
+
+
 def sign_ok(headers, body: bytes) -> bool:
     raw = headers.get("Mcloud-Sign") or headers.get("mcloud-sign") or ""
     parts = raw.split(",")
@@ -119,6 +149,16 @@ class Fake139(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         path = urlparse(self.path).path
 
+        if path == "/tellin/authTokenRefresh.do":
+            tok = f"tok|v|2|{int(time.time() * 1000) + 60 * 86400 * 1000}"
+            xml = (f"<root><return>0</return><token>{tok}</token></root>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(xml)))
+            self.end_headers()
+            self.wfile.write(xml)
+            return
+
         if path == "/setting/s":
             q = parse_qs(urlparse(self.path).query)
             if not q.get("sid"):
@@ -158,6 +198,8 @@ class Fake139(BaseHTTPRequestHandler):
                  "updatedAt": "2026-12-01T10:00:00+08:00"},
                 {"fileId": "d1", "name": "sub", "size": 0, "type": "folder",
                  "updatedAt": "2026-12-01T10:00:00+08:00"},
+                {"fileId": "f2", "name": "over.bin", "size": st.get("over_size", 0), "type": "file",
+                 "updatedAt": "2026-12-01T10:00:00+08:00"},
             ]
             return self._json({"success": True, "data": {"items": items, "nextPageCursor": ""}})
 
@@ -165,10 +207,12 @@ class Fake139(BaseHTTPRequestHandler):
             if not sign_ok(self.headers, raw):
                 return self._json({"success": False, "message": "bad sign"}, 403)
             body = json.loads(raw or b"{}")
-            if body.get("fileId") != "f1":
+            fid = body.get("fileId")
+            url = {"f1": st["range_url"], "f2": st.get("over_url")}.get(fid)
+            if not url:
                 return self._json({"success": False, "message": "no such file"})
             return self._json({"success": True, "data": {
-                "cdnUrl": st["range_url"], "cdnSwitch": True, "url": st["range_url"]}})
+                "cdnUrl": url, "cdnSwitch": True, "url": url}})
 
         if path.startswith("/yun-share/"):
             key = y._SHARE_AES_KEY
@@ -240,23 +284,42 @@ async def main():
     rs2 = ThreadingHTTPServer(("127.0.0.1", 0), ShareRange)
     r2port = start(rs2)
 
+    over_src = tmp / "over.bin"
+    over_src.write_bytes(os.urandom(2 * 1024 * 1024))
+    expect_over = sha256(over_src)
+
+    class OverRange(OvershootRange):
+        file_path = str(over_src)
+    rs3 = ThreadingHTTPServer(("127.0.0.1", 0), OverRange)
+    r3port = start(rs3)
+
     fs = ThreadingHTTPServer(("127.0.0.1", 0), Fake139)
     fport = start(fs)
     Fake139.state = {
         "base": f"http://127.0.0.1:{fport}",
         "range_url": f"http://127.0.0.1:{rport}/movie.bin",
         "share_url": f"http://127.0.0.1:{r2port}/share.bin",
+        "over_url": f"http://127.0.0.1:{r3port}/over.bin",
+        "over_size": 2 * 1024 * 1024,
         "size": SIZE,
     }
     y.ROUTE_URL = f"http://127.0.0.1:{fport}/user/route/qryRoutePolicy"
     y.SHARE_BASE = f"http://127.0.0.1:{fport}/yun-share"
     y.SSO_ARTIFACT = f"http://127.0.0.1:{fport}/setting/s"
     y.SSO_LOGIN = f"http://127.0.0.1:{fport}/user/thirdlogin"
+    y.REFRESH_URL = f"http://127.0.0.1:{fport}/tellin/authTokenRefresh.do"
 
-    c = y.Yun139Client({"authorization": make_auth()})
+    c = y.Yun139Client({"authorization": "Basic " + make_auth(days=1)})
     await c.ensure_ready()
+    assert c.authorization and not c.authorization.lower().startswith("basic ")
+    assert c._expiry_ms > int(time.time() * 1000) + 30 * 86400 * 1000
+    assert await c.refresh_token() is False  # 续期后必须更新过期时间，不能再续
+    print("[OK] 授权串兼容 Basic 前缀，续期后不重复续期")
     items = await c.list_personal("root")
-    assert [i["name"] for i in items] == ["movie.bin", "sub"], items
+    assert [i["name"] for i in items] == ["movie.bin", "sub", "over.bin"], items
+    from app.downloader import safe_name
+    long_name = safe_name("移动云盘超长文件名" * 30)
+    assert len(long_name.encode()) <= 200, len(long_name.encode())
     print("[OK] 授权串 / 路由 / 个人云列表（签名校验通过）")
 
     link = await c.resolve_link("f1")
@@ -304,10 +367,22 @@ async def main():
     assert sha256(Path(dl.tasks[tid2]["dest"])) == expect
     print("[OK] 暂停 / 继续，哈希一致")
 
+    over_task = (await dl.add([{"file_id": "f2", "name": "over.bin",
+                                "size": 2 * 1024 * 1024}]))[0]["id"]
+    await wait_status(dl, over_task, {"completed", "failed"})
+    assert sha256(Path(dl.tasks[over_task]["dest"])) == expect_over
+    print("[OK] 服务端无视 Range 上界时按分段截断，哈希一致")
+
     sid_task = (await dl.add([{"file_id": sid, "name": "share.bin", "size": 1024 * 1024}]))[0]["id"]
     await wait_status(dl, sid_task, {"completed", "failed"})
     assert sha256(Path(dl.tasks[sid_task]["dest"])) == expect_share
     print("[OK] 分享文件下载完成，哈希一致")
+
+    fake = {"id": "probe", "dest": str(tmp / "dl" / "dup.bin")}
+    dl.tasks["probe"] = fake
+    assert dl._unique_dest(tmp / "dl" / "dup.bin", exclude_id="probe") != tmp / "dl" / "dup.bin"
+    dl.tasks.pop("probe")
+    print("[OK] 同名文件按队列占用避让")
 
     # 删除记录默认不删已下载的文件
     dest = Path(dl.tasks[tid]["dest"])
@@ -320,12 +395,14 @@ async def main():
     print("[OK] 任务状态不落盘直链")
 
     await dl.shutdown()
-    dl2 = Downloader(cfg, resolver=c.resolve_link)
+    dl2 = Downloader(dict(cfg, auto_start=False), resolver=c.resolve_link)
     assert tid2 in dl2.tasks
-    print("[OK] 任务状态持久化（重启可读回）")
+    assert all("cancel_requested" not in t and "pause_requested" not in t
+               for t in dl2.tasks.values())
+    print("[OK] 任务状态持久化（重启可读回，无残留取消标记）")
     await dl2.shutdown()
 
-    for s in (rs, rs2, fs):
+    for s in (rs, rs2, rs3, fs):
         s.shutdown()
     await c.close()
     await c2.close()

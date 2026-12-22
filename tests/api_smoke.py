@@ -1,5 +1,6 @@
 """面板 API 冒烟：登录 → 浏览 → 建任务 → 完成 → 分享解析 → 状态。"""
 
+import json
 import os
 import sys
 import tempfile
@@ -47,6 +48,7 @@ y.ROUTE_URL = f"http://127.0.0.1:{fport}/user/route/qryRoutePolicy"
 y.SHARE_BASE = f"http://127.0.0.1:{fport}/yun-share"
 y.SSO_ARTIFACT = f"http://127.0.0.1:{fport}/setting/s"
 y.SSO_LOGIN = f"http://127.0.0.1:{fport}/user/thirdlogin"
+y.REFRESH_URL = f"http://127.0.0.1:{fport}/tellin/authTokenRefresh.do"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -61,11 +63,15 @@ with TestClient(app) as c:
     assert r.status_code == 200, r.text
     print("[OK] GET /api/config")
 
-    r = c.post("/api/setup", json={"mode": "authorization", "authorization": h.make_auth(),
+    r = c.post("/api/setup", json={"mode": "authorization", "authorization": "Basic " + h.make_auth(days=1),
                                    "download_root": str(tmp / "dl")})
     data = r.json()
     assert data.get("ok") is True, data
-    print("[OK] 授权串登录，根目录项目数:", data["root_items"])
+    print("[OK] 授权串登录（含 Basic 前缀），根目录项目数:", data["root_items"])
+    stored = json.loads(Path(os.environ["DATA_DIR"], "config.json").read_text())
+    assert stored["download_root"] == str(tmp / "dl"), stored["download_root"]
+    assert stored["authorization"] and not stored["authorization"].lower().startswith("basic ")
+    print("[OK] 续期回写没有重置配置")
 
     r = c.post("/api/setup", json={"mode": "authorization", "authorization": ""})
     assert r.json().get("ok") is True, r.text
@@ -99,8 +105,12 @@ with TestClient(app) as c:
     print("[OK] 分享解析，返回", len(r.json()["items"]), "项")
 
     r = c.get("/api/shares")
-    assert r.json() and r.json()[0]["link"] == "L1"
-    print("[OK] 分享记录")
+    shares = r.json()
+    assert shares and shares[0]["link"] == "L1" and shares[0]["has_password"] is False
+    assert "password" not in shares[0]
+    r = c.post("/api/shares/0/open")
+    assert r.json()["ok"] is True and len(r.json()["items"]) == 2
+    print("[OK] 分享记录（不回传提取码，打开走服务端）")
 
     mode = oct(os.stat(Path(os.environ["DATA_DIR"], "config.json")).st_mode & 0o777)
     assert mode == "0o600", mode

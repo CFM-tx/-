@@ -56,7 +56,8 @@ async def guard(request: Request, call_next):
     return resp
 
 
-def _make_client(cfg: dict) -> Yun139Client:
+def _bind_saver(client: Yun139Client, cfg: dict) -> Yun139Client:
+    """把续期回调绑到“完整配置”上，避免用临时配置回写导致 config.json 被重置。"""
     def on_auth(auth: str):
         cfg["authorization"] = auth
         try:
@@ -64,7 +65,12 @@ def _make_client(cfg: dict) -> Yun139Client:
         except Exception:  # noqa: BLE001,S110
             pass
 
-    return Yun139Client(cfg, save_cb=on_auth)
+    client.save_cb = on_auth
+    return client
+
+
+def _make_client(cfg: dict) -> Yun139Client:
+    return _bind_saver(Yun139Client(cfg), cfg)
 
 
 def dl() -> Downloader:
@@ -138,7 +144,8 @@ async def setup(payload: dict = Body(...)):  # noqa: B008
         "username": str(payload.get("username") or "").strip()
         or (c.get("username") or ""),
     }
-    client = _make_client(tmp_cfg)
+    # 用临时凭据做验证，但续期回调写回完整配置 c，不能写 tmp_cfg
+    client = _bind_saver(Yun139Client(tmp_cfg), c)
     try:
         if mode == "cookies":
             if not tmp_cfg["mail_cookies"] or not tmp_cfg["username"]:
@@ -258,7 +265,25 @@ async def add_share(payload: dict = Body(...)):  # noqa: B008
 
 @app.get("/api/shares")
 async def list_shares():
-    return cfg().get("recent_shares") or []
+    # 不回传提取码本身，只告诉前端有没有；打开时由服务端取
+    return [{"link": s.get("link", ""), "count": s.get("count", 0),
+             "has_password": bool(s.get("password"))}
+            for s in (cfg().get("recent_shares") or [])]
+
+
+@app.post("/api/shares/{index}/open")
+async def open_share(index: int):
+    recent = cfg().get("recent_shares") or []
+    if not (0 <= index < len(recent)):
+        raise HTTPException(404, "分享记录不存在")
+    link = recent[index].get("link") or ""
+    password = recent[index].get("password") or ""
+    try:
+        items = await state["client"].list_share(link, password, "root")
+    except Yun139Error as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "id": enc_share(link, password, "root"),
+            "items": _share_items(items, link, password)}
 
 
 @app.delete("/api/shares")

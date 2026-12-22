@@ -117,7 +117,11 @@ def _aes_ecb_decrypt(data: bytes, key: bytes) -> bytes:
 
 class Yun139Client:
     def __init__(self, cfg: dict, save_cb=None):
-        self.authorization = (cfg.get("authorization") or "").strip()
+        raw_auth = (cfg.get("authorization") or "").strip()
+        # 用户常直接从 DevTools 复制整行 "Basic xxx"，这里统一去掉前缀，避免拼成两次
+        if raw_auth[:7].lower() == "basic ":
+            raw_auth = raw_auth[7:].strip()
+        self.authorization = raw_auth
         self.mail_cookies = (cfg.get("mail_cookies") or "").strip()
         self.username = (cfg.get("username") or "").strip()
         self.save_cb = save_cb
@@ -341,7 +345,10 @@ class Yun139Client:
         r = await self._http.post(url, content=wire, headers=self._share_headers())
         text = r.text.strip()
         if text.startswith("{"):
-            data = json.loads(text)
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as e:
+                raise Yun139Error(f"分享接口返回异常 JSON（HTTP {r.status_code}）") from e
         else:
             try:
                 raw = base64.b64decode(text, validate=True)
@@ -349,7 +356,10 @@ class Yun139Client:
                 raise Yun139Error(f"分享接口返回异常（HTTP {r.status_code}）") from e
             if len(raw) < 16:
                 raise Yun139Error("分享接口返回数据异常")
-            data = json.loads(_aes_cbc_decrypt(raw[16:], _SHARE_AES_KEY, raw[:16]))
+            try:
+                data = json.loads(_aes_cbc_decrypt(raw[16:], _SHARE_AES_KEY, raw[:16]))
+            except (ValueError, json.JSONDecodeError) as e:
+                raise Yun139Error(f"分享接口解密失败（HTTP {r.status_code}）") from e
         if not data.get("success", False):
             raise Yun139Error(data.get("message") or "分享接口失败（提取码错误或链接失效）")
         return data
@@ -414,7 +424,10 @@ class Yun139Client:
         await self.refresh_token()
         info = self.decode_id(fid)
         if info.get("kind") == "share":
-            return await self.link_share(info["link"], info.get("pass", ""), info["co"])
+            co = str(info.get("co") or "")
+            if not co or co == "root":
+                raise Yun139Error("这是分享目录 ID，不能直接下载，请选择具体文件")
+            return await self.link_share(info["link"], info.get("pass", ""), co)
         return await self.link_personal(fid)
 
     # ---------- 邮箱 Cookie 快速登录 ----------

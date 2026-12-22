@@ -32,7 +32,13 @@ def safe_name(name: str) -> str:
     name = (name or "").strip().replace("/", "_").replace("\\", "_")
     name = re.sub(r"[\x00-\x1f\x7f:*?\"<>|]", "_", name)
     name = name.strip(". ")
-    return (name or "未命名文件")[:200]
+    if not name:
+        return "未命名文件"
+    # 按 UTF-8 字节截断：Linux 单文件名单个组件上限 255 字节
+    raw = name.encode("utf-8")
+    if len(raw) > 200:
+        name = raw[:200].decode("utf-8", "ignore").strip(". ") or "未命名文件"
+    return name
 
 
 class TaskPaused(Exception):
@@ -74,6 +80,8 @@ class Downloader:
             elif item.get("status") == "pausing":
                 item["status"] = "paused"
             item["speed"] = 0
+            item.pop("cancel_requested", None)
+            item.pop("pause_requested", None)
             self.tasks[item["id"]] = item
 
     async def _save(self):
@@ -156,11 +164,13 @@ class Downloader:
         self.pump()
         return [self.view(t) for t in added]
 
-    @staticmethod
-    def _unique_dest(dest: Path) -> Path:
+    def _unique_dest(self, dest: Path, exclude_id: str | None = None) -> Path:
+        used = {t["dest"] for tid, t in self.tasks.items() if tid != exclude_id}
+
         def free(p: Path) -> bool:
-            # 同名的临时分段文件也算占用，避免两个任务抢同一个 .parts
-            return not p.exists() and not Path(str(p) + ".parts").exists()
+            # 磁盘上已存在、队列里已被别的任务占用、或残留 .parts，都算不可用
+            return (str(p) not in used and not p.exists()
+                    and not Path(str(p) + ".parts").exists())
 
         if free(dest):
             return dest
@@ -305,6 +315,11 @@ class Downloader:
         if info.get("size"):
             t["size"] = int(info["size"])
         t["name"] = t["name"] or safe_name(t["file_id"])
+        if t.get("size"):
+            free = self.disk_free(str(Path(t["dest"]).parent))
+            if free and free < int(t["size"]) + 100 * 1024 * 1024:
+                raise Yun139Error(f"磁盘空间不足：需要 {t['size'] / 1048576:.0f}MB，"
+                                  f"剩余 {free / 1048576:.0f}MB")
 
         for attempt in range(3):
             try:
@@ -453,14 +468,21 @@ class Downloader:
             fh = await aiofiles.open(part, "r+b")
             try:
                 await fh.seek(pos)
+                remaining = end - pos + 1
                 async for chunk in r.aiter_bytes(READ_SIZE):
                     if t.get("pause_requested"):
                         raise TaskPaused()
                     if t.get("cancel_requested"):
                         raise TaskCanceled()
+                    if len(chunk) > remaining:
+                        # 服务端不守 Range 上界时，绝不能写进相邻分段
+                        chunk = chunk[:remaining]
                     await fh.write(chunk)
                     piece["done"] += len(chunk)
                     t["loaded"] += len(chunk)
+                    remaining -= len(chunk)
+                    if remaining <= 0:
+                        break
             finally:
                 await fh.close()
         if piece["start"] + piece["done"] != end + 1:
@@ -526,7 +548,7 @@ class Downloader:
             raise Yun139Error(f"文件大小不符：{part.stat().st_size}/{size}")
         dest = Path(t["dest"])
         if dest.exists():
-            dest = self._unique_dest(dest)
+            dest = self._unique_dest(dest, exclude_id=t["id"])
             t["dest"] = str(dest)
         os.replace(part, dest)
         try:

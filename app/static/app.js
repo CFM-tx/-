@@ -285,17 +285,14 @@ async function loadShares() {
     const rows = await api('/shares');
     if (!rows.length) { tbody.innerHTML = '<tr><td colspan="2" class="empty">暂无记录</td></tr>'; return; }
     tbody.innerHTML = rows.map((s, i) =>
-      '<tr><td class="muted" style="word-break:break-all">' + esc(s.link) + (s.password ? '　提取码 ' + esc(s.password) : '') + '</td>' +
+      '<tr><td class="muted" style="word-break:break-all">' + esc(s.link) + (s.has_password ? '　含提取码' : '') + '</td>' +
       '<td><button class="sm" onclick="openShare(' + i + ')">浏览</button> ' +
       '<button class="sm danger" onclick="dropShare(' + i + ')">删除</button></td></tr>').join('');
   } catch (e) { tbody.innerHTML = '<tr><td colspan="2" class="empty">' + esc(e.message) + '</td></tr>'; }
 }
 async function openShare(i) {
-  const rows = await api('/shares');
-  const s = rows[i];
-  if (!s) return;
   try {
-    const r = await api('/browse?link=' + encodeURIComponent(s.link) + '&password=' + encodeURIComponent(s.password || ''));
+    const r = await api('/shares/' + i + '/open', {method: 'POST'});
     S.cur = r.id; S.items = r.items || [];
     S.stack = [{id: 'root', name: '我的云盘'}, {id: r.id, name: '分享'}];
     renderCrumb(); renderFiles(); switchTab('browse');
@@ -322,7 +319,8 @@ async function switchTab(tab) {
   await refreshStatus();
   try { await browse('root'); } catch (e) { /* 未登录时由 status 提示 */ }
   await loadTasks();
-  setInterval(refreshStatus, 20000);
-  setInterval(loadTasks, 2000);
-  setInterval(() => { if (S.tab === 'share') loadShares(); }, 15000);
+  // 页面在后台时降频，低功耗 NAS 上少打接口
+  setInterval(() => { if (!document.hidden) refreshStatus(); }, 20000);
+  setInterval(() => { if (!document.hidden) loadTasks(); }, 2000);
+  setInterval(() => { if (!document.hidden && S.tab === 'share') loadShares(); }, 15000);
 })();
