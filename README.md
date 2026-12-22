@@ -36,6 +36,13 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 
 ## 飞牛 fnOS 部署
 
+生产环境（非 root、env_file、反代、排障）见 [`docs/DEPLOY-FNOS.md`](docs/DEPLOY-FNOS.md)；
+直接可用两套样板：[`docker-compose.deploy.yml`](docker-compose.deploy.yml) + [`.env.example`](.env.example)。
+
+要点：容器建议以 `user: "1000:1001"` 运行，下载目录要对该 UID 可写，`app/` 目录不能是 700（否则非 root 导入失败）。
+
+快速跑：
+
 ```bash
 # 把项目放到 /vol1/1000/docker/yun139-downloader，改 compose 里的下载目录：
 #   - /vol1/1000/下载:/downloads

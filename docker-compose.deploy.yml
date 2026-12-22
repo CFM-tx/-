@@ -1,0 +1,25 @@
+# 生产部署样板（非 root 运行 + env_file）
+# 用法：cp .env.example .env 后改密码，再 docker compose -f docker-compose.deploy.yml up -d --build
+services:
+  puller:
+    build: .
+    image: yun139-downloader:latest
+    container_name: yun139-downloader
+    # fnOS 上一般用 admin 的 1000:1001；下载目录必须对该 UID 可写
+    user: "1000:1001"
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8500:8500"
+    env_file:
+      - .env
+    environment:
+      - TZ=Asia/Shanghai
+      - DOWNLOAD_ROOT=/downloads
+    volumes:
+      # 配置与任务队列
+      - ./puller-data:/data
+      # 改成你的下载目录，注意属主
+      - ./downloads:/downloads
