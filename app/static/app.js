@@ -6,8 +6,42 @@ const S = {
   stack: [{id: 'root', name: '我的云盘'}],
   filter: '', history: [], peak: 0, account: null, mode: 'authorization',
   lastAccount: null, version: null, lastStatus: {}, logTimer: null, logDebounce: null,
-  syncs: [], editingSync: null,
+  syncs: [], editingSync: null, prefs: readUiPrefs(),
 };
+
+function readUiPrefs() {
+  try {
+    const v = JSON.parse(localStorage.getItem('uiPrefs') || '{}');
+    return {
+      theme: ['light', 'dark', 'auto'].includes(v.theme) ? v.theme : 'light',
+      defaultTab: ['browse', 'tasks', 'sync', 'speed', 'share'].includes(v.defaultTab) ? v.defaultTab : 'browse',
+    };
+  } catch (e) { return {theme: 'light', defaultTab: 'browse'}; }
+}
+
+function saveUiPrefs(patch) {
+  S.prefs = Object.assign({}, S.prefs, patch);
+  try { localStorage.setItem('uiPrefs', JSON.stringify(S.prefs)); } catch (e) { /* 隐私模式忽略 */ }
+}
+
+function isDarkTheme(theme) {
+  return theme === 'dark' || (theme === 'auto' &&
+    !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches));
+}
+
+function applyTheme(theme) {
+  const dark = isDarkTheme(theme);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0b1220' : '#ffffff');
+  document.querySelectorAll('[data-theme-set]').forEach(b =>
+    b.classList.toggle('active', b.dataset.themeSet === theme));
+}
+
+function setTheme(theme) {
+  saveUiPrefs({theme});
+  applyTheme(theme);
+}
 
 function panelKey() { return localStorage.getItem('panelKey') || ''; }
 
@@ -120,6 +154,9 @@ async function loadConfig() {
   $('cfgRetry').value = S.cfg.retry_count ?? 3;
   $('cfgRetryInterval').value = S.cfg.retry_interval ?? 30;
   $('cfgMaxHistory').value = S.cfg.max_history ?? 200;
+  $('cfgSyncInterval').value = S.cfg.sync_interval_min ?? 60;
+  $('cfgSyncMax').value = S.cfg.sync_max_per_run ?? 50;
+  $('cfgSyncLocal').value = S.cfg.sync_local_dir || '139同步';
   $('cfgNotify').checked = !!S.cfg.notify_browser;
   $('cfgAuto').checked = S.cfg.auto_start !== false;
   $('cfgAuth').placeholder = S.cfg.authorization_set
@@ -142,11 +179,102 @@ async function loadVersion() {
     $('verBadge').textContent = 'v' + v.version;
     $('verBadge').title = 'Python ' + v.python;
     const fv = $('footVer'); if (fv) fv.textContent = 'v' + v.version;
+    const mv = $('menuVer'); if (mv) mv.textContent = 'v' + v.version;
   } catch (e) { /* 旧后端没有 /api/version 时忽略 */ }
 }
 
 function openSettings() { $('settingsModal').classList.add('show'); loadConfig().catch(e => toast(e.message, true)); }
 function closeSettings() { $('settingsModal').classList.remove('show'); }
+
+
+// ---------------- 设置菜单 ----------------
+function toggleSettingsMenu(force) {
+  const menu = $('settingsMenu');
+  const wrap = menu.closest('.menu-wrap');
+  const show = force === undefined ? !menu.classList.contains('show') : !!force;
+  menu.classList.toggle('show', show);
+  wrap.classList.toggle('open', show);
+  $('settingsBtn').setAttribute('aria-expanded', show ? 'true' : 'false');
+  if (show) loadVersion().catch(() => {});
+}
+
+function closeSettingsMenu() {
+  const menu = $('settingsMenu');
+  if (!menu) return;
+  menu.classList.remove('show');
+  menu.closest('.menu-wrap').classList.remove('open');
+  $('settingsBtn').setAttribute('aria-expanded', 'false');
+}
+
+function openAppearance() {
+  $('prefDefaultTab').value = S.prefs.defaultTab;
+  applyTheme(S.prefs.theme);
+  $('appearanceModal').classList.add('show');
+}
+
+async function openSyncDefaults() {
+  try { await loadConfig(); } catch (e) { toast(e.message, true); }
+  $('syncDefaultsModal').classList.add('show');
+}
+
+async function saveSyncDefaults() {
+  const payload = {
+    sync_interval_min: Number($('cfgSyncInterval').value || 60),
+    sync_max_per_run: Number($('cfgSyncMax').value || 50),
+    sync_local_dir: $('cfgSyncLocal').value.trim() || '139同步',
+  };
+  try {
+    await api('/config', {method: 'POST', body: JSON.stringify(payload)});
+    toast('同步默认已保存');
+    $('syncDefaultsModal').classList.remove('show');
+    await loadConfig();
+  } catch (e) { toast(e.message, true); }
+}
+
+const INFO = {
+  support: {
+    title: '支持作者',
+    body: `<p>这个项目没有订阅、付费版本或推广返利，维护成本主要是时间和测试设备。</p>
+      <ul class="info-list">
+        <li>给 <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a> 点一个 Star。</li>
+        <li>遇到问题时提交 Issue，附上诊断包，比一句“不能用”更容易定位。</li>
+        <li>把它转给需要把 139 文件落到 NAS 的人。</li>
+      </ul>
+      <p class="muted">不提需求也可以，先用着；能复现的 Bug 优先修。</p>`,
+  },
+  thanks: {
+    title: '鸣谢',
+    body: `<p>这个面板能跑起来，靠的是一堆成熟的开源项目和平台能力：</p>
+      <ul class="info-list">
+        <li>FastAPI / Starlette / uvicorn：HTTP 服务与生命周期。</li>
+        <li>httpx / aiofiles：异步请求与分段落盘。</li>
+        <li>fnOS 开发者平台：应用包规范、桌面入口与开放 API。</li>
+        <li>中国移动云盘：个人云与分享链路的接口能力。</li>
+      </ul>
+      <p class="muted">本项目与运营商、飞牛官方均无隶属关系；接口变化导致的问题以实际环境为准。</p>`,
+  },
+};
+
+function openInfo(kind) {
+  const item = INFO[kind];
+  if (!item) return;
+  $('infoTitle').textContent = item.title;
+  $('infoBody').innerHTML = item.body;
+  $('infoModal').classList.add('show');
+}
+
+function menuAction(kind) {
+  closeSettingsMenu();
+  if (kind === 'appearance') { openAppearance(); return; }
+  if (kind === 'download') { openSettings(); return; }
+  if (kind === 'sync') { openSyncDefaults(); return; }
+  if (kind === 'token') { openToken(); return; }
+  if (kind === 'logs') { openLogs(); return; }
+  if (kind === 'support' || kind === 'thanks') { openInfo(kind); return; }
+  if (kind === 'project') {
+    window.open('https://github.com/CFM-tx/yun139-downloader', '_blank', 'noopener');
+  }
+}
 
 async function saveSettings() {
   const payload = {
@@ -561,9 +689,9 @@ function openSyncModal(row) {
   $('syncModalTitle').textContent = row ? '编辑同步任务' : '新建同步任务';
   $('syncName').value = row ? row.name : '';
   $('syncRemote').value = row ? row.remote_path : '/';
-  $('syncLocal').value = row ? row.local_dir : '139同步';
-  $('syncInterval').value = row ? row.interval_min : 60;
-  $('syncMax').value = row ? row.max_per_run : 50;
+  $('syncLocal').value = row ? row.local_dir : (S.cfg.sync_local_dir || '139同步');
+  $('syncInterval').value = row ? row.interval_min : (S.cfg.sync_interval_min || 60);
+  $('syncMax').value = row ? row.max_per_run : (S.cfg.sync_max_per_run || 50);
   $('syncEnabled').checked = row ? !!row.enabled : true;
   $('syncModal').classList.add('show');
   setTimeout(() => $('syncName').focus(), 50);
@@ -858,12 +986,16 @@ async function dropShare(i) {
 
 // ---------------- wiring ----------------
 document.addEventListener('click', e => {
+  if (!e.target.closest('.menu-wrap')) closeSettingsMenu();
   if (e.target.classList.contains('modal')) {
     if (e.target.id === 'accountModal') closeAccount();
     if (e.target.id === 'settingsModal') closeSettings();
     if (e.target.id === 'tokenModal') closeToken();
     if (e.target.id === 'logsModal') closeLogs();
     if (e.target.id === 'syncModal') { $('syncModal').classList.remove('show'); S.editingSync = null; }
+    if (e.target.id === 'appearanceModal') $('appearanceModal').classList.remove('show');
+    if (e.target.id === 'syncDefaultsModal') $('syncDefaultsModal').classList.remove('show');
+    if (e.target.id === 'infoModal') $('infoModal').classList.remove('show');
     return;
   }
   const t = e.target.closest('button, .nm, b');
@@ -875,7 +1007,11 @@ document.addEventListener('click', e => {
     return;
   }
   if (t.dataset.close) { $(t.dataset.close).classList.remove('show'); return; }
-  if (t.id === 'settingsBtn') { openSettings(); return; }
+  if (t.id === 'settingsBtn') { toggleSettingsMenu(); return; }
+  if (t.dataset.menu) { menuAction(t.dataset.menu); return; }
+  if (t.dataset.themeSet) { setTheme(t.dataset.themeSet); return; }
+  if (t.id === 'syncDefaultsSave') { saveSyncDefaults(); return; }
+  if (t.id === 'manageSyncBtn') { $('syncDefaultsModal').classList.remove('show'); switchTab('sync'); return; }
   if (t.id === 'settingsSave') { saveSettings(); return; }
   if (t.id === 'openTokenBtn') { openToken(); return; }
   if (t.id === 'openLogsBtn' || t.id === 'logsBtn') { openLogs(); return; }
@@ -920,21 +1056,30 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'logLevel') loadLogs();
   if (e.target.id === 'tokenEnabled') syncTokenUI();
+  if (e.target.id === 'prefDefaultTab') saveUiPrefs({defaultTab: e.target.value});
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeSettings(); closeToken(); closeLogs(); closeAccount(); $('syncModal').classList.remove('show'); }
+  if (e.key === 'Escape') { closeSettingsMenu(); closeSettings(); closeToken(); closeLogs(); closeAccount();
+    ['syncModal', 'appearanceModal', 'syncDefaultsModal', 'infoModal'].forEach(id => $(id).classList.remove('show')); }
   if (e.key === 'Enter' && (e.target.id === 'shareLink' || e.target.id === 'sharePwd')) addShare();
 });
 
 (async function init() {
+  applyTheme(S.prefs.theme);
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (S.prefs.theme === 'auto') applyTheme('auto');
+    });
+  }
   await loadVersion();
   try { await loadConfig(); } catch (e) { toast(e.message, true); }
   await refreshStatus();
   await loadAccount();
   try { await browse('root'); } catch (e) { /* 未登录时由 status 提示 */ }
   await loadTasks();
-  const tab = new URLSearchParams(location.search).get('tab');
+  const urlTab = new URLSearchParams(location.search).get('tab');
+  const tab = urlTab || S.prefs.defaultTab;
   if (tab && ['browse', 'tasks', 'sync', 'speed', 'share'].includes(tab)) switchTab(tab, false);
   setInterval(() => {
     if (document.hidden) return;

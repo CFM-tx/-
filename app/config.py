@@ -41,6 +41,10 @@ DEFAULTS = {
     "retry_interval": 30,
     # 已完成/失败等终结任务最多保留多少条，0 表示不限制
     "max_history": 200,
+    # 新建同步任务时的默认值
+    "sync_interval_min": 60,
+    "sync_max_per_run": 50,
+    "sync_local_dir": "139同步",
 }
 
 _lock = threading.RLock()

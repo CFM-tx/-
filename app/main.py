@@ -261,6 +261,18 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
                 c[key] = max(0, min(cap, int(payload[key])))
             except (TypeError, ValueError):
                 raise HTTPException(400, f"{key} 必须是数字")
+    if payload.get("sync_interval_min") not in (None, ""):
+        try:
+            c["sync_interval_min"] = max(5, min(10080, int(payload["sync_interval_min"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "sync_interval_min 必须是数字")
+    if payload.get("sync_max_per_run") not in (None, ""):
+        try:
+            c["sync_max_per_run"] = max(1, min(500, int(payload["sync_max_per_run"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "sync_max_per_run 必须是数字")
+    if payload.get("sync_local_dir") not in (None, ""):
+        c["sync_local_dir"] = sync_tasks.normalize_local_dir(payload["sync_local_dir"])
     if payload.get("speed_limit_mbps") not in (None, ""):
         try:
             c["speed_limit_mbps"] = max(0.0, min(10000.0, float(payload["speed_limit_mbps"])))
@@ -286,10 +298,11 @@ async def set_config(payload: dict = Body(...)):  # noqa: B008
         raise HTTPException(400, f"下载目录不可写：{e.strerror or e}（可检查属主或换一个目录）")
     cfgmod.save(c)
     dl().cfg = c
-    logs.add("info", "下载设置已更新",
+    logs.add("info", "设置已更新",
              f"目录 {c['download_root']}，并发 {c['max_tasks']}，线程 {c['threads']}，"
              f"同名 {c['name_conflict']}，预留 {c['reserve_gb']}GB，"
-             f"限速 {c['speed_limit_mbps'] or '不限'}MB/s")
+             f"限速 {c['speed_limit_mbps'] or '不限'}MB/s，"
+             f"同步默认 {c['sync_interval_min']} 分钟/次、单次 {c['sync_max_per_run']} 个")
     checks = PREFLIGHT.setdefault("checks", [])
     for i, item in enumerate(checks):
         if item["name"] == "下载目录":

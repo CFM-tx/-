@@ -87,7 +87,17 @@ with TestClient(app) as c:
     assert cfg["speed_limit_mbps"] == 0
     assert cfg["retry_count"] == 3 and cfg["retry_interval"] == 30
     assert cfg["access_token_enabled"] is False
-    print("[OK] GET /api/config（新增下载设置字段）")
+    assert cfg["sync_interval_min"] == 60 and cfg["sync_max_per_run"] == 50
+    assert cfg["sync_local_dir"] == "139同步"
+    print("[OK] GET /api/config（下载 / 同步默认字段）")
+
+    r = c.post("/api/config", json={"sync_interval_min": 45, "sync_max_per_run": 12,
+                                    "sync_local_dir": "../同步/测试"})
+    assert r.json().get("ok") is True, r.text
+    cfg = c.get("/api/config").json()
+    assert cfg["sync_interval_min"] == 45 and cfg["sync_max_per_run"] == 12
+    assert cfg["sync_local_dir"] == "同步/测试", cfg["sync_local_dir"]
+    print("[OK] 同步默认参数保存，路径清理 ../")
 
     r = c.post("/api/setup", json={"mode": "authorization", "authorization": "Basic " + h.make_auth(days=1),
                                    "download_root": str(tmp / "dl")})

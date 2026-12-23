@@ -4,21 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6bff'/%3E%3Cpath d='M12 6v8m-3.5-3.5L12 14l3.5-3.5M7 18h10' stroke='white' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<script>try{var p=JSON.parse(localStorage.getItem('uiPrefs')||'{}');var t=p.theme||'light';var d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}</script>
+<link rel="icon" type="image/png" sizes="64x64" href="/static/icon-64.png">
+<link rel="apple-touch-icon" sizes="256x256" href="/static/icon-256.png">
 <title>移动云下载器 · 139 Cloud Downloader</title>
-<link rel="stylesheet" href="/static/style.css?v=2.1.0">
+<link rel="stylesheet" href="/static/style.css?v=2.3.0">
 </head>
 <body>
 
 <header>
   <div class="hd">
     <div class="logo">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 4v11"/><path d="m7.5 11 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/>
-      </svg>
+      <img src="/static/icon-64.png" alt="139 下载器" width="40" height="40">
     </div>
     <div class="brand">
-      <h1>139 下载器<span class="ver" id="verBadge">v2.2.0</span></h1>
+      <h1>139 下载器<span class="ver" id="verBadge">v2.3.0</span></h1>
       <div class="sub">China Mobile Cloud · 自托管下载面板</div>
     </div>
     <div class="spacer"></div>
@@ -31,13 +31,49 @@
           <span>设置</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
         </button>
+        <div class="dropdown set-menu" id="settingsMenu">
+          <div class="sm-head">
+            <img src="/static/icon-64.png" alt="">
+            <div><b>139 下载器</b><span>单容器 · 自托管</span></div>
+          </div>
+          <div class="sm-sec">偏好设置</div>
+          <button class="menu-item" type="button" data-menu="appearance">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+            <span class="mi-txt"><b>外观设置</b><small>主题与默认页面</small></span>
+          </button>
+          <button class="menu-item" type="button" data-menu="download">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7.5 10 4.5 4.5 4.5-4.5"/><path d="M5 21h14"/></svg></span>
+            <span class="mi-txt"><b>下载设置</b><small>目录、并发、限速与重试</small></span>
+          </button>
+          <button class="menu-item" type="button" data-menu="sync">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11"/><path d="m12 4 3 3-3 3"/><path d="M20 17H9"/><path d="m12 14-3 3 3 3"/></svg></span>
+            <span class="mi-txt"><b>同步设置</b><small>新建同步任务的默认参数</small></span>
+          </button>
+          <button class="menu-item" type="button" data-menu="token">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12 20 3"/><path d="M17 6l2 2M15 8l2 2"/></svg></span>
+            <span class="mi-txt"><b>访问令牌设置</b><small>保护面板与任务提交</small></span>
+          </button>
+          <div class="sm-sec">系统工具</div>
+          <button class="menu-item" type="button" data-menu="logs">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+            <span class="mi-txt"><b>日志与诊断</b><small>运行事件、脱敏配置与诊断包</small></span>
+          </button>
+          <div class="sm-sec">关于项目</div>
+          <button class="menu-item" type="button" data-menu="support">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg></span>
+            <span class="mi-txt"><b>支持作者</b><small>Star、Issue 或分享给需要的人</small></span>
+          </button>
+          <button class="menu-item" type="button" data-menu="thanks">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.4-3 2.5-4.8 5.5-4.8s5.1 1.8 5.5 4.8"/><path d="M16 5.5a3 3 0 0 1 0 5.8M17.5 19c-.2-2.2-1-3.8-2.4-4.8"/></svg></span>
+            <span class="mi-txt"><b>鸣谢</b><small>开源依赖与平台支持</small></span>
+          </button>
+          <button class="menu-item" type="button" data-menu="project">
+            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-4 1.2-4-2-6-3m12 5v-3.8c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.9 2.8 5.9 3.1 5.9 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.5 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></span>
+            <span class="mi-txt"><b>项目主页</b><small>github.com/CFM-tx/yun139-downloader</small></span>
+          </button>
+          <div class="sm-foot"><span>当前版本</span><span id="menuVer">v2.3.0</span></div>
+        </div>
       </div>
-      <button class="hd-btn" id="logsBtn" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>
-        </svg>
-        <span>日志</span>
-      </button>
       <button class="hd-btn" id="accountBtn" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5"/>
@@ -203,7 +239,7 @@
   </section>
 </main>
 
-<footer>139 下载器 <span id="footVer">v2.2.0</span> · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
+<footer>139 下载器 <span id="footVer">v2.3.0</span> · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
 
 <div class="modal" id="accountModal">
   <div class="sheet">
@@ -444,6 +480,86 @@
   </div>
 </div>
 
+
+<div class="modal" id="appearanceModal">
+  <div class="sheet">
+    <div class="sheet-hd">
+      <h2>外观设置</h2>
+      <button class="x" type="button" data-close="appearanceModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <p class="state-line">只保存在当前浏览器；不写入服务器配置。</p>
+      <div class="set-section">
+        <label>主题</label>
+        <div class="seg" id="themeSeg">
+          <button type="button" data-theme-set="light">浅色</button>
+          <button type="button" data-theme-set="dark">深色</button>
+          <button type="button" data-theme-set="auto">跟随系统</button>
+        </div>
+        <div class="hint">深色模式适合夜间查看下载队列；刷新后保持。</div>
+      </div>
+      <div class="field">
+        <label>默认打开页面</label>
+        <select id="prefDefaultTab">
+          <option value="browse">网盘文件</option>
+          <option value="tasks">下载任务</option>
+          <option value="sync">同步任务</option>
+          <option value="speed">网速详情</option>
+          <option value="share">分享链接</option>
+        </select>
+        <div class="hint">地址栏带 tab 参数时以链接为准。</div>
+      </div>
+    </div>
+    <div class="sheet-ft">
+      <button class="primary" type="button" data-close="appearanceModal">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="syncDefaultsModal">
+  <div class="sheet">
+    <div class="sheet-hd">
+      <h2>同步设置</h2>
+      <button class="x" type="button" data-close="syncDefaultsModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <p class="state-line">只影响之后新建的同步任务；已有任务在各自编辑里修改。</p>
+      <div class="field">
+        <label>默认同步间隔（分钟）</label>
+        <input type="number" id="cfgSyncInterval" min="5" max="10080" value="60">
+        <div class="hint">最短 5 分钟，最长 7 天。</div>
+      </div>
+      <div class="field">
+        <label>默认单次最多新建任务</label>
+        <input type="number" id="cfgSyncMax" min="1" max="500" value="50">
+        <div class="hint">避免一次把下载队列塞满，其余文件下轮继续。</div>
+      </div>
+      <div class="field">
+        <label>默认本地目录</label>
+        <input type="text" id="cfgSyncLocal" maxlength="200" placeholder="139同步">
+        <div class="hint">相对于下载根目录，不能填绝对路径。</div>
+      </div>
+    </div>
+    <div class="sheet-ft">
+      <button class="ghost" type="button" id="manageSyncBtn">管理同步任务</button>
+      <button class="primary" type="button" id="syncDefaultsSave">保存默认</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="infoModal">
+  <div class="sheet">
+    <div class="sheet-hd">
+      <h2 id="infoTitle">关于</h2>
+      <button class="x" type="button" data-close="infoModal">×</button>
+    </div>
+    <div class="sheet-bd" id="infoBody"></div>
+    <div class="sheet-ft">
+      <button class="primary" type="button" data-close="infoModal">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="logsModal">
   <div class="sheet sheet-wide">
     <div class="sheet-hd">
@@ -487,6 +603,6 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/app.js?v=2.1.0"></script>
+<script src="/static/app.js?v=2.3.0"></script>
 </body>
 </html>

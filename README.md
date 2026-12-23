@@ -1,6 +1,6 @@
 # yun139-downloader · 移动云下载器（单进程直连版，飞牛 fnOS 可用）
 
-`v2.2.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
+`v2.3.0` · AGPL-3.0 · 单容器单进程 · 无第三方网盘后台
 
 [![tests](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml/badge.svg)](https://github.com/CFM-tx/yun139-downloader/actions/workflows/test.yml)
 
@@ -42,9 +42,13 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 |---|---|
 | ![日志](docs/screenshots/logs.png) | ![分享](docs/screenshots/share.png) |
 
-| 同步任务 |
+| 同步任务 | 设置中心 |
+|---|---|
+| ![同步任务](docs/screenshots/sync.png) | ![设置中心](docs/screenshots/settings-menu.png) |
+
+| 外观设置 |
 |---|
-| ![同步任务](docs/screenshots/sync.png) |
+| ![外观设置](docs/screenshots/appearance.png) |
 
 移动端：
 
@@ -61,6 +65,7 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 | 多线程分段、断点续传、暂停/继续、队列并发 | ✅ |
 | 同名文件处理、磁盘预留、全局限速、重试策略 | ✅ |
 | 同步任务：网盘目录按计划增量下载到本地 | ✅ |
+| 设置中心：主题、默认页面、同步默认参数 | ✅ |
 | 访问令牌验证（可启停、界面修改） | ✅ |
 | 日志搜索 / 诊断包下载 | ✅ |
 | 授权串与 Cookie 加密落盘 | ✅ |
@@ -82,6 +87,17 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 - **计划间隔**：5 分钟–7 天；可随时停用、启用或「立即同步」，停用只保留配置。
 
 配置项只有网盘目录、本地目录、间隔和单次上限。网盘目录按名称逐级解析（例如 `/影视/剧集`），留空表示根目录；本地目录相对下载根目录，会做路径清理，不能用 `../` 跳出去。
+
+## 设置中心（v2.3.0）
+
+顶栏「设置」不再是直接弹出下载设置，而是一个分组菜单：
+
+- **偏好设置**：外观设置（浅色 / 深色 / 跟随系统、默认打开页面）、下载设置、同步设置、访问令牌设置。
+- **同步设置**：只改新建同步任务的默认间隔、单次上限与默认本地目录；已有任务在各自编辑里改。
+- **系统工具**：日志与诊断，顶栏不再单独放「日志」按钮。
+- **关于项目**：支持作者、鸣谢、项目主页，底部显示当前版本。
+
+外观偏好保存在浏览器 `localStorage`，不写服务器；同步默认参数写服务器配置，所有设备一致。
 
 ## 飞牛 fnOS 部署
 
