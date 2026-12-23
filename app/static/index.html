@@ -18,7 +18,7 @@
       </svg>
     </div>
     <div class="brand">
-      <h1>139 下载器<span class="ver" id="verBadge">v2.1.3</span></h1>
+      <h1>139 下载器<span class="ver" id="verBadge">v2.2.0</span></h1>
       <div class="sub">China Mobile Cloud · 自托管下载面板</div>
     </div>
     <div class="spacer"></div>
@@ -69,6 +69,10 @@
     <button class="tab" type="button" data-tab="tasks">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
       下载任务 <span class="count" id="taskCount" hidden>0</span>
+    </button>
+    <button class="tab" type="button" data-tab="sync">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11"/><path d="m12 4 3 3-3 3"/><path d="M20 17H9"/><path d="m12 14-3 3 3 3"/></svg>
+      同步任务 <span class="count" id="syncCount" hidden>0</span>
     </button>
     <button class="tab" type="button" data-tab="speed">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 3-6H21"/></svg>
@@ -134,6 +138,23 @@
     </div>
   </section>
 
+
+  <section id="tab-sync" hidden>
+    <div class="card">
+      <div class="card-hd">
+        <div>
+          <h2>同步任务</h2>
+          <div class="sub">按计划把 139 网盘目录增量下载到本地；只补缺失文件，不覆盖、不删除</div>
+        </div>
+        <div class="spacer"></div>
+        <button class="primary sm" type="button" id="newSyncBtn">新建同步任务</button>
+        <button class="icon" type="button" id="refreshSyncs" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
+      <div class="card-bd" id="syncBody"><div class="empty">还没有同步任务。新建一个，把网盘目录按计划镜像到本地。</div></div>
+    </div>
+  </section>
   <section id="tab-speed" hidden>
     <div class="card">
       <div class="card-hd">
@@ -182,7 +203,7 @@
   </section>
 </main>
 
-<footer>139 下载器 <span id="footVer">v2.1.3</span> · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
+<footer>139 下载器 <span id="footVer">v2.2.0</span> · 单容器单进程 · AGPL-3.0 · <a href="https://github.com/CFM-tx/yun139-downloader" target="_blank" rel="noopener">项目主页</a></footer>
 
 <div class="modal" id="accountModal">
   <div class="sheet">
@@ -369,6 +390,56 @@
     <div class="sheet-ft">
       <button type="button" data-close="tokenModal">取消</button>
       <button class="primary" type="button" id="tokenSave">更新访问令牌设置</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="modal" id="syncModal">
+  <div class="sheet">
+    <div class="sheet-hd">
+      <h2 id="syncModalTitle">新建同步任务</h2>
+      <button class="x" type="button" data-close="syncModal">×</button>
+    </div>
+    <div class="sheet-bd">
+      <p class="state-line">保存后按间隔自动执行；也可随时手动「立即同步」。</p>
+      <div class="field">
+        <label>任务名称</label>
+        <input type="text" id="syncName" maxlength="60" placeholder="例如 影视库">
+        <div class="hint">留空则用网盘目录名。</div>
+      </div>
+      <div class="field">
+        <label>网盘目录</label>
+        <input type="text" id="syncRemote" maxlength="500" placeholder="/影视/剧集">
+        <div class="hint">按目录名逐级填写，留空表示网盘根目录；只读这个目录及其子目录。</div>
+      </div>
+      <div class="field">
+        <label>本地目录</label>
+        <input type="text" id="syncLocal" maxlength="200" placeholder="139同步">
+        <div class="hint">相对于下载根目录，不能填绝对路径；建议单独建目录。</div>
+      </div>
+      <div class="set-grid">
+        <div class="field">
+          <label>同步间隔（分钟）</label>
+          <input type="number" id="syncInterval" min="5" max="10080" value="60">
+          <div class="hint">最短 5 分钟，最长 7 天。</div>
+        </div>
+        <div class="field">
+          <label>单次最多新建任务</label>
+          <input type="number" id="syncMax" min="1" max="500" value="50">
+          <div class="hint">避免一次把队列塞满，剩余文件下轮继续。</div>
+        </div>
+        <div class="field check-field">
+          <input type="checkbox" id="syncEnabled" checked>
+          <label for="syncEnabled">启用定时同步</label>
+          <div class="hint">关闭后只保留配置，不自动执行。</div>
+        </div>
+      </div>
+      <div class="hint sync-rule">增量规则：本地缺失才下载；本地已存在且大小一致则跳过；大小不一致只记录、不覆盖；本地多余文件不删除。</div>
+    </div>
+    <div class="sheet-ft">
+      <button type="button" data-close="syncModal">取消</button>
+      <button class="primary" type="button" id="syncSave">保存</button>
     </div>
   </div>
 </div>

@@ -19,14 +19,14 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, fnos, logs, preflight
+from . import __version__, auth, fnos, logs, preflight, sync_tasks
 from . import config as cfgmod
 from .downloader import Downloader
 from .yun139 import Yun139Client, Yun139Error
 
 STATIC_DIR = Path(__file__).parent / "static"
 APP_ROOT = Path(__file__).resolve().parent.parent
-state: dict = {"dl": None, "cfg": None, "client": None}
+state: dict = {"dl": None, "cfg": None, "client": None, "sync": None}
 # 启动自检结果，/healthz 直接读它，避免每次探活都写探针文件
 PREFLIGHT: dict = {"ok": False, "checks": [], "uid": ""}
 
@@ -74,7 +74,10 @@ async def lifespan(app: FastAPI):
     state["client"] = _make_client(cfg)
     state["dl"] = Downloader(cfg, resolver=state["client"].resolve_link)
     state["dl"].pump()
+    state["sync"] = sync_tasks.SyncManager(cfg, lambda: state["client"], state["dl"])
+    await state["sync"].start()
     yield
+    await state["sync"].stop()
     await state["dl"].shutdown()
     await state["client"].close()
 
@@ -122,6 +125,10 @@ def _make_client(cfg: dict) -> Yun139Client:
 
 def dl() -> Downloader:
     return state["dl"]
+
+
+def syncer() -> sync_tasks.SyncManager:
+    return state["sync"]
 
 
 def cfg() -> dict:
@@ -191,6 +198,7 @@ async def download_diagnostics():
         "access_token_source": auth.source(),
         "preflight_ok": bool(PREFLIGHT.get("ok")),
         "fnos": fnos.platform_config() if fnos.available() else {},
+        "sync_tasks": len(syncer().list_views()),
     }
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -198,6 +206,7 @@ async def download_diagnostics():
         z.writestr("config.redacted.json", json.dumps(safe_cfg, ensure_ascii=False, indent=2))
         z.writestr("preflight.json", json.dumps(PREFLIGHT, ensure_ascii=False, indent=2))
         z.writestr("tasks.json", json.dumps(dl().list_views(), ensure_ascii=False, indent=2))
+        z.writestr("syncs.json", json.dumps(syncer().list_views(), ensure_ascii=False, indent=2))
         z.writestr("logs.json", json.dumps(logs.snapshot(500)["items"], ensure_ascii=False, indent=2))
     filename = f"yun139-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     logs.add("info", "已生成诊断包", f"{filename}，包含运行信息、脱敏配置、任务与日志")
@@ -578,6 +587,53 @@ async def create_tasks(payload: dict = Body(...)):  # noqa: B008
         logs.add("warn", "重复下载已忽略", f"{len(clean)} 个文件已在队列中")
         raise HTTPException(409, "这些文件已经在任务队列里了")
     return {"ok": True, "tasks": views}
+
+
+# ---------- 同步任务 ----------
+@app.get("/api/syncs")
+async def list_syncs():
+    return syncer().list_views()
+
+
+@app.post("/api/syncs")
+async def create_sync(payload: dict = Body(...)):  # noqa: B008
+    try:
+        return await syncer().create(payload)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Yun139Error as e:
+        raise HTTPException(400, str(e))
+
+
+@app.patch("/api/syncs/{sid}")
+async def update_sync(sid: str, payload: dict = Body(...)):  # noqa: B008
+    try:
+        return await syncer().update(sid, payload)
+    except KeyError:
+        raise HTTPException(404, "同步任务不存在")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Yun139Error as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/syncs/{sid}/run")
+async def run_sync(sid: str):
+    try:
+        return syncer().start_run(sid)
+    except KeyError:
+        raise HTTPException(404, "同步任务不存在")
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.delete("/api/syncs/{sid}")
+async def delete_sync(sid: str):
+    try:
+        await syncer().remove(sid)
+    except KeyError:
+        raise HTTPException(404, "同步任务不存在")
+    return {"ok": True}
 
 
 @app.post("/api/tasks/{tid}/{action}")

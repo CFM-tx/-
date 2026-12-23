@@ -6,6 +6,7 @@ const S = {
   stack: [{id: 'root', name: '我的云盘'}],
   filter: '', history: [], peak: 0, account: null, mode: 'authorization',
   lastAccount: null, version: null, lastStatus: {}, logTimer: null, logDebounce: null,
+  syncs: [], editingSync: null,
 };
 
 function panelKey() { return localStorage.getItem('panelKey') || ''; }
@@ -92,7 +93,7 @@ const ICON = {
 function switchTab(tab, updateUrl = true) {
   S.tab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  for (const name of ['browse', 'tasks', 'speed', 'share']) {
+  for (const name of ['browse', 'tasks', 'sync', 'speed', 'share']) {
     const sec = $('tab-' + name);
     if (sec) sec.hidden = name !== tab;
   }
@@ -103,6 +104,7 @@ function switchTab(tab, updateUrl = true) {
   }
   if (tab === 'tasks') loadTasks();
   if (tab === 'speed') { loadTasks(); drawChart(); }
+  if (tab === 'sync') loadSyncs();
   if (tab === 'share') loadShares();
 }
 
@@ -491,6 +493,123 @@ async function clearFinished() {
   catch (e) { toast(e.message, true); }
 }
 
+// ---------------- sync ----------------
+async function loadSyncs() {
+  const body = $('syncBody');
+  try {
+    S.syncs = await api('/syncs');
+  } catch (e) {
+    if (body) body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    return;
+  }
+  renderSyncs();
+}
+
+function syncChip(row) {
+  if (row.status === 'disabled') return ['已停用', 'queued'];
+  if (row.status === 'syncing') return ['同步中', 'running'];
+  if (row.status === 'ok') return ['上次成功', 'completed'];
+  if (row.status === 'error') return ['上次失败', 'failed'];
+  return ['待运行', 'queued'];
+}
+
+function syncTime(ts) {
+  return ts ? fmtTime(ts) : '—';
+}
+
+function renderSyncs() {
+  const body = $('syncBody');
+  const count = $('syncCount');
+  const active = S.syncs.filter(x => x.status === 'syncing').length;
+  if (count) { count.hidden = !active; count.textContent = active; }
+  if (!S.syncs.length) {
+    body.innerHTML = '<div class="empty">还没有同步任务。新建一个，把网盘目录按计划镜像到本地。</div>';
+    return;
+  }
+  body.innerHTML = S.syncs.map(row => {
+    const [label, chip] = syncChip(row);
+    const id = esc(row.id);
+    const running = row.status === 'syncing';
+    const next = row.enabled ? `下次 ${syncTime(row.next_run)}` : '定时同步已关闭';
+    const last = row.last_run
+      ? `上次 ${syncTime(row.last_run)} · 新建 ${row.last_new} · 已存在 ${row.last_exists}` +
+        (row.last_changed ? ` · 大小不一致 ${row.last_changed}` : '')
+      : '尚未运行';
+    const err = row.last_error ? `<div class="sync-err">${esc(row.last_error)}</div>` : '';
+    return `<div class="task sync-task" data-sync="${id}">
+      <div class="task-top">
+        <span class="fico file">${ICON.folder}</span>
+        <span class="task-name" title="${esc(row.name)}">${esc(row.name)}</span>
+        <span class="chip ${chip}">${label}</span>
+      </div>
+      <div class="task-path">${ICON.dl}<span>${esc(row.remote_path)} → 本地 ${esc(row.local_dir)}</span></div>
+      <div class="sync-meta"><span>每 ${row.interval_min} 分钟</span><span class="sp">·</span><span>单次最多 ${row.max_per_run} 个</span><span class="sp">·</span><span>${next}</span></div>
+      <div class="sync-meta">${last}</div>
+      ${err}
+      <div class="task-acts">
+        <button class="sm ghost" data-sync-run="${id}" ${running ? 'disabled' : ''}>${running ? '同步中…' : '立即同步'}</button>
+        <button class="sm ghost" data-sync-edit="${id}">编辑</button>
+        <button class="sm ghost" data-sync-toggle="${id}">${row.enabled ? '停用' : '启用'}</button>
+        <button class="sm danger" data-sync-drop="${id}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function openSyncModal(row) {
+  S.editingSync = row || null;
+  $('syncModalTitle').textContent = row ? '编辑同步任务' : '新建同步任务';
+  $('syncName').value = row ? row.name : '';
+  $('syncRemote').value = row ? row.remote_path : '/';
+  $('syncLocal').value = row ? row.local_dir : '139同步';
+  $('syncInterval').value = row ? row.interval_min : 60;
+  $('syncMax').value = row ? row.max_per_run : 50;
+  $('syncEnabled').checked = row ? !!row.enabled : true;
+  $('syncModal').classList.add('show');
+  setTimeout(() => $('syncName').focus(), 50);
+}
+
+async function saveSync() {
+  const payload = {
+    name: $('syncName').value.trim(),
+    remote_path: $('syncRemote').value.trim() || '/',
+    local_dir: $('syncLocal').value.trim() || '139同步',
+    interval_min: Number($('syncInterval').value || 60),
+    max_per_run: Number($('syncMax').value || 50),
+    enabled: $('syncEnabled').checked,
+  };
+  try {
+    if (S.editingSync) {
+      await api('/syncs/' + encodeURIComponent(S.editingSync.id), {method: 'PATCH', body: JSON.stringify(payload)});
+    } else {
+      await api('/syncs', {method: 'POST', body: JSON.stringify(payload)});
+    }
+    $('syncModal').classList.remove('show');
+    toast(S.editingSync ? '同步任务已保存' : '同步任务已创建');
+    S.editingSync = null;
+    await loadSyncs();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function syncOp(id, action) {
+  try {
+    if (action === 'run') {
+      await api('/syncs/' + encodeURIComponent(id) + '/run', {method: 'POST'});
+      toast('已开始同步');
+    } else if (action === 'toggle') {
+      const row = S.syncs.find(x => x.id === id);
+      await api('/syncs/' + encodeURIComponent(id), {
+        method: 'PATCH', body: JSON.stringify({enabled: !row.enabled})});
+      toast(row.enabled ? '已停用定时同步' : '已启用定时同步');
+    } else if (action === 'drop') {
+      if (!confirm('删除这个同步任务？已下载的文件和下载队列不受影响。')) return;
+      await api('/syncs/' + encodeURIComponent(id), {method: 'DELETE'});
+      toast('同步任务已删除');
+    }
+    await loadSyncs();
+  } catch (e) { toast(e.message, true); }
+}
+
 // ---------------- speed ----------------
 function totalSpeed() {
   return S.tasks.filter(t => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0);
@@ -744,6 +863,7 @@ document.addEventListener('click', e => {
     if (e.target.id === 'settingsModal') closeSettings();
     if (e.target.id === 'tokenModal') closeToken();
     if (e.target.id === 'logsModal') closeLogs();
+    if (e.target.id === 'syncModal') { $('syncModal').classList.remove('show'); S.editingSync = null; }
     return;
   }
   const t = e.target.closest('button, .nm, b');
@@ -771,6 +891,13 @@ document.addEventListener('click', e => {
   if (t.id === 'refreshTasks') { loadTasks().then(() => toast('任务已刷新')); return; }
   if (t.id === 'refreshSpeed') { loadTasks().then(drawChart); return; }
   if (t.id === 'clearFinished') { clearFinished(); return; }
+  if (t.id === 'newSyncBtn') { openSyncModal(null); return; }
+  if (t.id === 'refreshSyncs') { loadSyncs().then(() => toast('同步任务已刷新')); return; }
+  if (t.id === 'syncSave') { saveSync(); return; }
+  if (t.dataset.syncRun) { syncOp(t.dataset.syncRun, 'run'); return; }
+  if (t.dataset.syncEdit) { openSyncModal(S.syncs.find(x => x.id === t.dataset.syncEdit)); return; }
+  if (t.dataset.syncToggle) { syncOp(t.dataset.syncToggle, 'toggle'); return; }
+  if (t.dataset.syncDrop) { syncOp(t.dataset.syncDrop, 'drop'); return; }
   if (t.id === 'openShareBtn') { addShare(); return; }
   if (t.dataset.enter != null) { enterDir(t.dataset.enter); return; }
   if (t.dataset.dl != null) { downloadFile(t.dataset.dl); return; }
@@ -796,7 +923,7 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeSettings(); closeToken(); closeLogs(); closeAccount(); }
+  if (e.key === 'Escape') { closeSettings(); closeToken(); closeLogs(); closeAccount(); $('syncModal').classList.remove('show'); }
   if (e.key === 'Enter' && (e.target.id === 'shareLink' || e.target.id === 'sharePwd')) addShare();
 });
 
@@ -808,7 +935,7 @@ document.addEventListener('keydown', e => {
   try { await browse('root'); } catch (e) { /* 未登录时由 status 提示 */ }
   await loadTasks();
   const tab = new URLSearchParams(location.search).get('tab');
-  if (tab && ['browse', 'tasks', 'speed', 'share'].includes(tab)) switchTab(tab, false);
+  if (tab && ['browse', 'tasks', 'sync', 'speed', 'share'].includes(tab)) switchTab(tab, false);
   setInterval(() => {
     if (document.hidden) return;
     refreshStatus();
@@ -824,6 +951,9 @@ document.addEventListener('keydown', e => {
     updateSpeed();
     drawChart();
   }, 2000);
+  setInterval(() => {
+    if (!document.hidden && S.tab === 'sync') loadSyncs();
+  }, 8000);
   setInterval(() => {
     if (!document.hidden && S.tab === 'share') loadShares();
   }, 15000);

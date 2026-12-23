@@ -193,14 +193,18 @@ class Fake139(BaseHTTPRequestHandler):
             if not sign_ok(self.headers, raw):
                 return self._json({"success": False, "message": "bad sign"}, 403)
             body = json.loads(raw or b"{}")
-            items = [] if body.get("parentFileId") != "root" else [
-                {"fileId": "f1", "name": "movie.bin", "size": st["size"], "type": "file",
-                 "updatedAt": "2026-12-01T10:00:00+08:00"},
-                {"fileId": "d1", "name": "sub", "size": 0, "type": "folder",
-                 "updatedAt": "2026-12-01T10:00:00+08:00"},
-                {"fileId": "f2", "name": "over.bin", "size": st.get("over_size", 0), "type": "file",
-                 "updatedAt": "2026-12-01T10:00:00+08:00"},
-            ]
+            parent = body.get("parentFileId")
+            if parent == "root":
+                items = [
+                    {"fileId": "f1", "name": "movie.bin", "size": st["size"], "type": "file",
+                     "updatedAt": "2026-12-01T10:00:00+08:00"},
+                    {"fileId": "d1", "name": "sub", "size": 0, "type": "folder",
+                     "updatedAt": "2026-12-01T10:00:00+08:00"},
+                    {"fileId": "f2", "name": "over.bin", "size": st.get("over_size", 0), "type": "file",
+                     "updatedAt": "2026-12-01T10:00:00+08:00"},
+                ]
+            else:
+                items = st.get("dir_items", {}).get(parent, [])
             return self._json({"success": True, "data": {"items": items, "nextPageCursor": ""}})
 
         if path == "/file/getDownloadUrl":
@@ -208,7 +212,8 @@ class Fake139(BaseHTTPRequestHandler):
                 return self._json({"success": False, "message": "bad sign"}, 403)
             body = json.loads(raw or b"{}")
             fid = body.get("fileId")
-            url = {"f1": st["range_url"], "f2": st.get("over_url")}.get(fid)
+            url = st.get("urls", {}).get(fid) or {"f1": st["range_url"],
+                                                  "f2": st.get("over_url")}.get(fid)
             if not url:
                 return self._json({"success": False, "message": "no such file"})
             return self._json({"success": True, "data": {

@@ -371,3 +371,12 @@ select:focus{border-color:#9db8ff;box-shadow:0 0 0 3px rgba(47,107,255,.12)}
   .sheet-wide{max-width:100%}
   #logList{max-height:46vh}
 }
+
+/* 同步任务 */
+.sync-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:12px;color:#667085;margin:8px 0 0 32px}
+.sync-meta .sp{color:#d0d5dd}
+.sync-err{margin:7px 0 0 32px;font-size:12px;color:var(--red);word-break:break-all}
+.sync-rule{margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid #eef2f6;border-radius:10px}
+.sync-task .chip.syncing{background:var(--blue-weak);color:var(--blue)}
+.sync-task .chip.disabled{background:#f2f4f7;color:#98a2b3}
+@media (max-width:720px){.sync-meta,.sync-err{margin-left:0}}
