@@ -8,6 +8,10 @@
 - **开放 API 接入**：诊断包通过 `trim.system.getPlatformConfig` 写入 fnOS 系统语言与版本。
 - **镜像发布**：新增 GHCR 多架构（amd64/arm64）构建工作流。
 
+### 优化
+
+- **页脚版本号**：改为跟随 `/api/version` 动态渲染，发版不再需要手工改 HTML。
+
 ## v2.1.2 — 2026-12-23
 
 ### 修复
