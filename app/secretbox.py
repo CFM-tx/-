@@ -53,7 +53,8 @@ def decrypt(value: str, key_path: Path) -> str:
         raw = base64.urlsafe_b64decode(value[len(PREFIX):])
         key = _key(key_path)
         cipher = AES.new(key, AES.MODE_GCM, nonce=raw[:12])
-        return cipher.decrypt_and_verify(raw[12:28], raw[28:]).decode("utf-8")
+        # 落盘布局是 nonce | tag | ciphertext，decrypt_and_verify 参数顺序是 (密文, tag)
+        return cipher.decrypt_and_verify(raw[28:], raw[12:28]).decode("utf-8")
     except Exception as e:  # noqa: BLE001
         print(f"[启动] 配置字段解密失败（密钥是否丢失？）：{e}", file=sys.stderr, flush=True)
         return ""

@@ -362,7 +362,13 @@ class Yun139Client:
                 data = json.loads(_aes_cbc_decrypt(raw[16:], _SHARE_AES_KEY, raw[:16]))
             except (ValueError, json.JSONDecodeError) as e:
                 raise Yun139Error(f"分享接口解密失败（HTTP {r.status_code}）") from e
-        if not data.get("success", False):
+        # resultCode 才是权威结果码：参数不合法时服务端仍会回 success=true（如 200000409），
+        # 只看 success 会把错误当成"空目录"，所以先校验 resultCode
+        code = str(data.get("resultCode") or data.get("code") or "")
+        if code and code != "0":
+            raise Yun139Error(data.get("desc") or data.get("message")
+                              or f"分享接口失败（resultCode={code}）")
+        if data.get("success") is False:
             raise Yun139Error(data.get("message") or "分享接口失败（提取码错误或链接失效）")
         return data
 
@@ -382,15 +388,41 @@ class Yun139Client:
         if not pwd and d.get("password"):
             self._share_pwd[link_id] = str(d["password"])
         out = []
-        for ca in d.get("caLst") or []:
-            ca_id = ca.get("caID") or ca.get("caId")
-            out.append({"id": f"dir:{ca_id}", "name": ca.get("caName") or "",
-                        "size": 0, "is_dir": True, "modified": ca.get("udTime")})
-        for co in d.get("coLst") or []:
-            co_id = co.get("coID") or co.get("coId")
-            out.append({"id": f"file:{co_id}", "name": co.get("coName") or "",
-                        "size": int(co.get("coSize") or 0), "is_dir": False,
-                        "modified": co.get("udTime")})
+        seen: set[str] = set()
+        cursor = ""
+        for _ in range(100):  # 单目录最多 1 万项，防止异常游标把接口拖死
+            before = len(out)
+            for ca in d.get("caLst") or []:
+                ca_id = ca.get("caID") or ca.get("caId")
+                if not ca_id or f"dir:{ca_id}" in seen:
+                    continue
+                seen.add(f"dir:{ca_id}")
+                out.append({"id": f"dir:{ca_id}", "name": ca.get("caName") or "",
+                            "size": 0, "is_dir": True, "modified": ca.get("udTime")})
+            for co in d.get("coLst") or []:
+                co_id = co.get("coID") or co.get("coId")
+                if not co_id or f"file:{co_id}" in seen:
+                    continue
+                seen.add(f"file:{co_id}")
+                out.append({"id": f"file:{co_id}", "name": co.get("coName") or "",
+                            "size": int(co.get("coSize") or 0), "is_dir": False,
+                            "modified": co.get("udTime")})
+            cursor = str(d.get("nextPageCursor") or "")
+            if not cursor or len(out) == before:
+                break
+            # 大目录（>100 项）服务端分页；游标无效时会返回同一页，靠 seen 去重后自然退出
+            data = await self._share_post("/richlifeApp/devapp/IOutLink/getOutLinkInfoV6", {
+                "getOutLinkInfoReq": {
+                    "account": self.account,
+                    "linkID": link_id,
+                    "passwd": pwd,
+                    "pCaID": node_id or "root",
+                    "pageInfo": {"pageCursor": cursor, "pageSize": 100},
+                }
+            })
+            d = data.get("data") or {}
+            if not d:
+                break
         return out
 
     async def link_share(self, link_id: str, password: str, co_id: str) -> dict:

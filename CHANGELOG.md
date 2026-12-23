@@ -1,5 +1,16 @@
 # 变更记录
 
+## v2.1.2 — 2026-12-23
+
+### 修复
+
+- **重启后授权丢失（严重）**：`secretbox.decrypt` 调用 `decrypt_and_verify` 时把 tag 与密文参数顺序传反，配置里的授权串与邮箱 Cookie 永远解不出来。v2.1.0/v2.1.1 只有首次从明文迁移的进程内有效，容器一重启就 `ready=false`（`MAC check failed`），必须重新登录。现已改为 `(ciphertext, tag)` 并保留 `nonce | tag | ciphertext` 落盘格式，旧密文可直接解开，无需重新登录。
+- **分享接口错误被当成空目录**：`getOutLinkInfoV6` 参数不合法时服务端仍返回 `success=true`（如 `resultCode=200000409`），旧逻辑只看 `success` 会显示"空目录"。现在优先校验 `resultCode`，非 `0` 直接报错并带上服务端 `desc`。
+
+### 新增
+
+- **分享目录分页**：`list_share` 支持 `nextPageCursor` 翻页（单目录最多 1 万项），大分享不再只显示前 100 项；游标无效时按 `seen` 去重自动退出，不会死循环。
+
 ## v2.1.1 — 2026-12-23
 
 ### 修复

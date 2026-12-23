@@ -434,18 +434,24 @@ async def account():
 async def browse(id: str = "", link: str = "", password: str = ""):
     client = state["client"]
     try:
+        # id 优先：分享子目录只带 id（s:<base64>），同时带 link 时不能被 link 分支抢走
+        if id:
+            info = client.decode_id(id)
+            if info.get("kind") == "share":
+                items = await client.list_share(info["link"], info.get("pass", ""), info.get("co", "root"))
+                return {"id": id, "items": _share_items(items, info["link"], info.get("pass", ""))}
+            items = await client.list_personal(id)
+            items.sort(key=lambda x: (not x["is_dir"], x["name"] or ""))
+            return {"id": id, "items": items}
         if link:
+            # 允许直接粘完整分享链接：list_share 只认 linkID，不解析会 502
+            link = parse_share_link(link) or link
             root = enc_share(link, password, "root")
             items = await client.list_share(link, password, "root")
             return {"id": root, "items": _share_items(items, link, password)}
-        fid = id or "root"
-        info = client.decode_id(fid)
-        if info.get("kind") == "share":
-            items = await client.list_share(info["link"], info.get("pass", ""), info.get("co", "root"))
-            return {"id": fid, "items": _share_items(items, info["link"], info.get("pass", ""))}
-        items = await client.list_personal(fid)
+        items = await client.list_personal("root")
         items.sort(key=lambda x: (not x["is_dir"], x["name"] or ""))
-        return {"id": fid, "items": items}
+        return {"id": "root", "items": items}
     except Yun139Error as e:
         raise HTTPException(502, str(e))
 
