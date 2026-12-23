@@ -1,6 +1,6 @@
 services:
   yun139-downloader:
-    image: ghcr.io/cfm-tx/yun139-downloader:2.2.0
+    image: ghcr.io/cfm-tx/yun139-downloader:2.2.1
     container_name: yun139-downloader
     restart: unless-stopped
     ports:
@@ -12,6 +12,9 @@ services:
       TZ: ${TRIM_SYS_TIMEZONE}
       FNOS_APP_NAME: yun139-downloader
       TRIM_API_TOKEN: ${TRIM_API_TOKEN}
+      PANEL_FRAME_ANCESTORS: "'self' http://192.168.1.200:* https://nas.fnos88.xyz https://*.fnos88.xyz"
+      PUID: "1000"
+      PGID: "1001"
     volumes:
       - "${TRIM_PKGVAR}/data:/data"
       - "/var/apps/yun139-downloader/shares/downloads:/downloads"

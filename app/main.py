@@ -86,22 +86,33 @@ app = FastAPI(title="移动云下载器", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+# 允许被哪些页面用 iframe 嵌入：默认只允许同源。
+# 飞牛应用包需要在 fnOS 桌面（不同源）里嵌入，由 compose 通过该变量放开到 NAS 域名；
+# 未设置时仍然发送 X-Frame-Options: DENY，避免公网被任意站点套框。
+FRAME_ANCESTORS = os.environ.get("PANEL_FRAME_ANCESTORS", "").strip()
+# 无需访问令牌即可读取的接口：登录页要显示版本号
+PUBLIC_API = {"/api/version"}
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if request.url.path.startswith("/api") and auth.enabled():
+    path = request.url.path
+    if path.startswith("/api") and path not in PUBLIC_API and auth.enabled():
         key = request.headers.get("x-panel-key") or request.cookies.get("panel_key") or ""
         if not auth.verify(key):
             return JSONResponse({"detail": "访问令牌错误"}, status_code=401)
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
-    resp.headers.setdefault("X-Frame-Options", "DENY")
+    if not FRAME_ANCESTORS:
+        resp.headers.setdefault("X-Frame-Options", "DENY")
     # 面板页面使用内联 style 与 onclick，script/style 需保留 unsafe-inline；
     # 其余资源全部收敛到本站，避免公网反代下被注入外部脚本
     resp.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+        "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+        "frame-ancestors " + (FRAME_ANCESTORS or "'none'") + "; "
         "base-uri 'none'; form-action 'self'")
     return resp
 
