@@ -19,7 +19,8 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, config as cfgmod, logs, preflight
+from . import __version__, auth, fnos, logs, preflight
+from . import config as cfgmod
 from .downloader import Downloader
 from .yun139 import Yun139Client, Yun139Error
 
@@ -189,6 +190,7 @@ async def download_diagnostics():
         "access_token_enabled": auth.enabled(),
         "access_token_source": auth.source(),
         "preflight_ok": bool(PREFLIGHT.get("ok")),
+        "fnos": fnos.platform_config() if fnos.available() else {},
     }
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

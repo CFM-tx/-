@@ -25,3 +25,5 @@ jobs:
         run: python tests/preflight_smoke.py
       - name: Access token
         run: python tests/panel_auth_smoke.py
+      - name: fnOS package
+        run: python tests/fnos_package_smoke.py

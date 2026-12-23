@@ -58,6 +58,7 @@ git clone https://github.com/CFM-tx/yun139-downloader.git
 | 访问令牌验证（可启停、界面修改） | ✅ |
 | 日志搜索 / 诊断包下载 | ✅ |
 | 授权串与 Cookie 加密落盘 | ✅ |
+| 飞牛应用包（.fpk）与桌面入口 | ✅ |
 | 家庭云、共享群 | ⛔ 暂未接（接口不同，下一轮可加） |
 | 账号密码 + 短信验证码登录 | ⛔ 暂未做（要处理邮箱登录表单、RSA、风控短信，建议先用上面两种方式） |
 | 上传 / 转存 / 在线播放 | ⛔ 不做，这是下载器 |
@@ -83,6 +84,18 @@ docker compose up -d --build
 ```
 
 打开 `http://飞牛IP:8500`，设置里登录即可。只有一个服务、一个端口，不需要再去配第二个后台。
+
+### 作为飞牛应用包安装
+
+仓库内 `fnos/yun139-downloader/` 是按飞牛开发者平台规范整理的 Docker 应用项目，
+打包后可在应用中心手动安装，桌面入口、`downloads` 数据共享、启停状态检查都已声明：
+
+```bash
+cd fnos/yun139-downloader
+fnpack build --nosign        # 本地测试包，不能提交上架
+```
+
+镜像发布、正式签名、上架流程和安装后验证清单见 [`docs/FNOS-PACKAGE.md`](docs/FNOS-PACKAGE.md)。
 
 也可以只跑镜像：
 

@@ -186,6 +186,8 @@ with TestClient(app) as c:
     names = set(z.namelist())
     assert {"runtime.json", "config.redacted.json", "tasks.json", "logs.json"} <= names
     assert "third-token" not in z.read("config.redacted.json").decode()
+    runtime = json.loads(z.read("runtime.json"))
+    assert "fnos" in runtime
     print("[OK] 诊断包包含运行信息/脱敏配置/任务/日志")
 
     r = c.delete("/api/logs")

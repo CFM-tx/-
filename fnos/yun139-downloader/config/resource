@@ -1,0 +1,20 @@
+{
+  "docker-project": {
+    "projects": [
+      {
+        "name": "yun139-downloader",
+        "path": "docker"
+      }
+    ]
+  },
+  "data-share": {
+    "shares": [
+      {
+        "name": "downloads"
+      }
+    ]
+  },
+  "api-scope": [
+    "trim.system.getPlatformConfig"
+  ]
+}

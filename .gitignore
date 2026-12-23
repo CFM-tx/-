@@ -9,3 +9,8 @@ puller-data/
 downloads/
 *.part
 *.parts.json
+
+*.fpk
+developer.key
+developer.csr
+developer.crt
