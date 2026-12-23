@@ -1,5 +1,5 @@
 appname=yun139-downloader
-version=2.1.2
+version=2.1.3
 display_name=139 下载器
 desc=把移动云盘（139）文件直接下载到飞牛本地盘，支持多线程分段、断点续传、任务队列、分享链接与访问令牌。
 source=thirdparty
