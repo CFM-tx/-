@@ -27,7 +27,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/cfm-tx/yun139-downloader:2.3.0
+            ghcr.io/cfm-tx/yun139-downloader:2.3.1
             ghcr.io/cfm-tx/yun139-downloader:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

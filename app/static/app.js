@@ -242,17 +242,6 @@ const INFO = {
       </ul>
       <p class="muted">不提需求也可以，先用着；能复现的 Bug 优先修。</p>`,
   },
-  thanks: {
-    title: '鸣谢',
-    body: `<p>这个面板能跑起来，靠的是一堆成熟的开源项目和平台能力：</p>
-      <ul class="info-list">
-        <li>FastAPI / Starlette / uvicorn：HTTP 服务与生命周期。</li>
-        <li>httpx / aiofiles：异步请求与分段落盘。</li>
-        <li>fnOS 开发者平台：应用包规范、桌面入口与开放 API。</li>
-        <li>中国移动云盘：个人云与分享链路的接口能力。</li>
-      </ul>
-      <p class="muted">本项目与运营商、飞牛官方均无隶属关系；接口变化导致的问题以实际环境为准。</p>`,
-  },
 };
 
 function openInfo(kind) {
@@ -270,7 +259,7 @@ function menuAction(kind) {
   if (kind === 'sync') { openSyncDefaults(); return; }
   if (kind === 'token') { openToken(); return; }
   if (kind === 'logs') { openLogs(); return; }
-  if (kind === 'support' || kind === 'thanks') { openInfo(kind); return; }
+  if (kind === 'support') { openInfo(kind); return; }
   if (kind === 'project') {
     window.open('https://github.com/CFM-tx/yun139-downloader', '_blank', 'noopener');
   }
