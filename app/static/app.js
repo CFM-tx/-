@@ -139,6 +139,7 @@ async function loadVersion() {
     S.version = v;
     $('verBadge').textContent = 'v' + v.version;
     $('verBadge').title = 'Python ' + v.python;
+    const fv = $('footVer'); if (fv) fv.textContent = 'v' + v.version;
   } catch (e) { /* 旧后端没有 /api/version 时忽略 */ }
 }
 
